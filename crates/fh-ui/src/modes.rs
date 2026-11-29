@@ -181,7 +181,7 @@ pub const MODLAR: &[ModeDef] = &[
             FieldDef {
                 alan: Alan::Ek1,
                 etiket: "İndirim oranları (%)",
-                ipucu: "Virgülle: 10, 5",
+                ipucu: "Örn. 12,5; birden çok: 20; 10; 5",
                 tur: FieldKind::Metin,
                 secenekler: &[],
             },
@@ -223,7 +223,7 @@ pub const MODLAR: &[ModeDef] = &[
             FieldDef {
                 alan: Alan::Ek1,
                 etiket: "İndirim oranları (%)",
-                ipucu: "Virgülle: 20, 10, 5",
+                ipucu: "Örn. 12,5; birden çok: 20; 10; 5",
                 tur: FieldKind::Metin,
                 secenekler: &[],
             },
@@ -645,8 +645,11 @@ pub fn varsayilanlari_doldur(inp: &mut InputState, mod_id: &str) {
     }
 }
 
-fn virgulden_bol(s: &str) -> Vec<String> {
-    s.split([',', ';', '|'])
+/// İndirim listesi ayırıcısı: yalnızca `;` ve `|`. Virgül AYIRAÇ DEĞİLDİR —
+/// "12,5" Türkçe ondalık tek indirimdir (B03); birden çok indirim `;` ile
+/// yazılır ("20; 10; 5").
+fn listeye_bol(s: &str) -> Vec<String> {
+    s.split([';', '|'])
         .map(str::trim)
         .filter(|x| !x.is_empty())
         .map(str::to_string)
@@ -705,9 +708,9 @@ pub fn build_girdi(mod_id: &str, inp: &InputState) -> Girdi {
             if inp.secim == "dahil" {
                 g.ikinci = "dahil".to_string();
             }
-            g.ek = virgulden_bol(&inp.ek1);
+            g.ek = listeye_bol(&inp.ek1);
         }
-        "discount" => g.ek = virgulden_bol(&inp.ek1),
+        "discount" => g.ek = listeye_bol(&inp.ek1),
         "compound" => g.ek = vec![inp.ek1.clone(), inp.ek2.clone()],
         "amortisman" => {
             if inp.secim == "azalan" {
@@ -955,9 +958,10 @@ mod tests {
     fn ui_fiyat() {
         let r = hesapla_ui("fiyat", &ui("fiyat", "1000", "", "20"));
         assert_eq!(r.ana, "1200");
+        // B03: "10,5" iki indirim değil, tek %10,5 indirim (1000 → 895 → 1074).
         let mut i = ui("fiyat", "1000", "", "20");
         i.ek1 = "10,5".into();
-        assert_eq!(hesapla_ui("fiyat", &i).ana, "1026");
+        assert_eq!(hesapla_ui("fiyat", &i).ana, "1074");
         let mut i = ui("fiyat", "1200", "", "20");
         i.secim = "dahil".into();
         assert_eq!(hesapla_ui("fiyat", &i).ana, "1000");
@@ -979,10 +983,22 @@ mod tests {
 
     #[test]
     fn ui_discount() {
+        // B03: "10,10" iki indirim değil, tek %10,1 indirim (1000 → 899).
         let mut i = ui("discount", "1000", "", "");
         i.ek1 = "10,10".into();
         let r = hesapla_ui("discount", &i);
-        assert_eq!((r.ana.as_str(), r.alt.as_str()), ("810", "190"));
+        assert_eq!((r.ana.as_str(), r.alt.as_str()), ("899", "101"));
+    }
+
+    #[test]
+    fn ui_indirim_virgulu_ondalik_tek_indirim() {
+        // B03: "12,5" iki indirim sanılmamalı (1000 → %12,5 → 875 → %20 KDV 1050).
+        let mut i = ui("fiyat", "1000", "", "20");
+        i.ek1 = "12,5".into();
+        assert_eq!(hesapla_ui("fiyat", &i).ana, "1050");
+        // Birden çok indirim hâlâ `;` ile ayrılıyor.
+        i.ek1 = "20; 10".into();
+        assert_eq!(hesapla_ui("fiyat", &i).ana, "864");
     }
 
     #[test]
