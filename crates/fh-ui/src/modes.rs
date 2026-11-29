@@ -740,6 +740,25 @@ pub fn build_girdi(mod_id: &str, inp: &InputState) -> Girdi {
     g
 }
 
+/// Dönem arşiv kaydı için girdileri makine biçimine çevirir. Canlı hesap
+/// `fh_core::parse_tr` ile çözdüğü için ("1.000" → 1000), arşiv kaydı da aynı
+/// çözümleyici kullanılmadan hesaplanırsa farklı tutar saklanırdı (B01).
+/// Çözülemeyen girdi olduğu gibi bırakılır; `compute_donem_net` hata yolunu
+/// eskisi gibi üretir.
+pub fn donem_girdileri(e: &InputState) -> (String, String, String, String) {
+    let coz = |s: &str| {
+        fh_core::parse_tr(s)
+            .map(fh_core::machine)
+            .unwrap_or_else(|| s.to_string())
+    };
+    (
+        coz(&e.birinci),
+        coz(&e.ikinci),
+        coz(&e.oran),
+        coz(&e.ek1),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1032,6 +1051,23 @@ mod tests {
         i.ek1 = "1000".into();
         let r = hesapla_ui("donem", &i);
         assert_eq!(r.ana, "7000");
+    }
+
+    #[test]
+    fn donem_girdileri_binlik_bicimi_canli_ile_ayni_cozumler() {
+        // B01: "1.000" canlı hesapta 1000; arşiv kaydı da aynı parse_tr ile
+        // makine biçimine çevrilince iki yol da 1000 üretir.
+        let mut i = ui("donem", "100.000", "40.000", "20");
+        i.ek1 = "1.500".into();
+        let (s, a, o, d) = donem_girdileri(&i);
+        assert_eq!(
+            (s.as_str(), a.as_str(), o.as_str(), d.as_str()),
+            ("100000", "40000", "20", "1500")
+        );
+        // Çözülen değerler fh-data'nın arşiv yoluyla da aynı sonucu vermeli.
+        let arsiv = fh_data::compute_donem_net(&s, &a, &d, &o).unwrap();
+        let canli = fh_core::hesapla("donem", &build_girdi("donem", &i)).unwrap();
+        assert_eq!(arsiv.2, canli.ana); // net KDV iki yolda da aynı
     }
 
     #[test]

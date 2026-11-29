@@ -17,7 +17,7 @@ pub(crate) fn dp4(v: Decimal) -> Decimal {
 }
 
 /// Makine biçimi: trailing sıfırlar atılır, `-0` → `0`.
-pub(crate) fn machine(v: Decimal) -> String {
+pub fn machine(v: Decimal) -> String {
     let s = v.to_string();
     if !s.contains('.') {
         return if s == "-0" { "0".to_string() } else { s };
