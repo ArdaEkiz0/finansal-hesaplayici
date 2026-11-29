@@ -68,6 +68,33 @@ fn ek(g: &Girdi, index: usize) -> Option<Decimal> {
     g.ek.get(index).and_then(|s| parse_tr(s))
 }
 
+/// ek içindeki indirim token'larını çözer. Çözülemeyen token'lar `gecersiz`
+/// olarak döner; çağrıyan bunları döküme Türkçe uyarı satırı olarak ekler
+/// (B07: geçersiz indirim sessizce düşürülmesin).
+fn indirim_tokenlari(tokenlar: &[String]) -> (Vec<Decimal>, Vec<String>) {
+    let mut gecerli = Vec::new();
+    let mut gecersiz = Vec::new();
+    for s in tokenlar {
+        match parse_tr(s) {
+            Some(d) => gecerli.push(d),
+            None => gecersiz.push(s.clone()),
+        }
+    }
+    (gecerli, gecersiz)
+}
+
+/// Geçersiz indirim token'ları için döküm uyarı satırı üretir.
+fn uyari_satiri(gecersiz: &[String]) -> Option<(String, String)> {
+    if gecersiz.is_empty() {
+        None
+    } else {
+        Some(row_raw(
+            "Uyarı: geçersiz indirim".to_string(),
+            format!("uygulanmadı: {}", gecersiz.join(", ")),
+        ))
+    }
+}
+
 fn out(
     ana: Decimal,
     alt: Option<Decimal>,
@@ -451,7 +478,8 @@ fn fiyat(g: &Girdi) -> Option<HesapSonucu> {
         return None;
     }
     let extract = flag(&g.ikinci) || flag(&g.tevkifat_kod);
-    let discounts: Vec<Decimal> = g.ek.iter().filter_map(|s| parse_tr(s)).collect();
+    // B07: çözülemeyen indirim token'ı sessizce atılmaz, uyarı satırı olur.
+    let (discounts, gecersiz_indirimler) = indirim_tokenlari(&g.ek);
     let (matrah, saved, steps) = chained(etiket, &discounts)?;
     let divisor = Decimal::ONE + oran / dec(100);
     if divisor <= Decimal::ZERO {
@@ -476,6 +504,9 @@ fn fiyat(g: &Girdi) -> Option<HesapSonucu> {
         }
     }
     rows.push(row(format!("%{} KDV", machine(oran)), tax));
+    if let Some(u) = uyari_satiri(&gecersiz_indirimler) {
+        rows.push(u);
+    }
     Some(out(
         sonuc,
         Some(tax),
@@ -601,7 +632,8 @@ fn markup(g: &Girdi) -> Option<HesapSonucu> {
 
 fn discount(g: &Girdi) -> Option<HesapSonucu> {
     let original = amount(&g.birinci)?;
-    let mut rates: Vec<Decimal> = g.ek.iter().filter_map(|s| parse_tr(s)).collect();
+    // B07: çözülemeyen indirim token'ı sessizce atılmaz, uyarı satırı olur.
+    let (mut rates, gecersiz_indirimler) = indirim_tokenlari(&g.ek);
     if rates.is_empty() {
         rates.extend(parse_tr(&g.ikinci));
     }
@@ -622,6 +654,9 @@ fn discount(g: &Girdi) -> Option<HesapSonucu> {
     ];
     for (i, (d, p)) in steps.iter().enumerate() {
         rows.push(row(&format!("Adım {} (%{})", i + 1, machine(*d)), *p));
+    }
+    if let Some(u) = uyari_satiri(&gecersiz_indirimler) {
+        rows.push(u);
     }
     Some(out(
         final_price,
@@ -1063,6 +1098,32 @@ mod tests {
         let mut ok = g("1000", "", "");
         ok.ek = vec!["100".into()];
         assert_eq!(run("discount", &ok).unwrap().ana, "0");
+    }
+
+    #[test]
+    fn gecersiz_indirim_sessizce_dusurulmez_turkce_uyari_olur() {
+        // B07: "1O" (sıfır yerine harf O) çözülemez; eskiden sessizce atılıyordu.
+        let mut f = g("1000", "", "20");
+        f.ek = vec!["10".into(), "1O".into()];
+        let r = run("fiyat", &f).expect("geçerli indirimle sonuç dönmeli");
+        let uyari = r
+            .satirlar
+            .iter()
+            .find(|(k, _)| k.contains("geçersiz indirim"))
+            .expect("B07: uyarı satırı eksik");
+        assert!(uyari.1.contains("1O"), "uyarı token'ı içermeli: {uyari:?}");
+        // Geçerli indirim hâlâ uygulanır: 1000 → %10 → 900 → %20 KDV → 1080.
+        assert_eq!(r.ana, "1080");
+
+        let mut d = g("1000", "", "");
+        d.ek = vec!["20".into(), "x".into()];
+        let r = run("discount", &d).unwrap();
+        assert!(
+            r.satirlar
+                .iter()
+                .any(|(k, v)| k.contains("geçersiz indirim") && v.contains("x"))
+        );
+        assert_eq!(r.ana, "800");
     }
 
     #[test]
