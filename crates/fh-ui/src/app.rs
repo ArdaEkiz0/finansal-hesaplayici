@@ -659,6 +659,11 @@ impl FhApp {
         };
         match AppState::from_backup(&value) {
             Some(s) => {
+                // B06: mevcut veri, yükleme yapılmadan önce yanına kopyalanır;
+                // kopya başarısız olursa kullanıcı uyarılır, yükleme engellenmez.
+                if let Err(e) = AppState::yukleme_oncesi_yedek(&AppState::dosya_yolu()) {
+                    self.bildir(format!("Mevcut veri kopyalanamadı: {e}"));
+                }
                 let mut yeni = s;
                 for m in MODLAR {
                     let e = yeni.inputs.entry(m.id.to_string()).or_default();

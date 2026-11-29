@@ -473,16 +473,29 @@ impl AppState {
         base.join("FinansalHesaplayici").join("veri.json")
     }
 
-    /// Güncelleme başlamadan önce `veri.json`'un yanına `veri-guncelleme-oncesi.json`
-    /// kopyası bırakır (her seferinde üzerine yazılır). Kaynak yoksa sessizce
-    /// `Ok(None)` döner: yedeklenecek bir şey yok.
-    pub fn guncelleme_oncesi_yedek(kaynak: &Path) -> std::io::Result<Option<PathBuf>> {
+    /// `kaynak` dosyasının yanına `hedef_ad` adında kopya bırakır (her
+    /// seferinde üzerine yazılır). Kaynak yoksa sessizce `Ok(None)` döner:
+    /// yedeklenecek bir şey yok.
+    fn yan_kopya(kaynak: &Path, hedef_ad: &str) -> std::io::Result<Option<PathBuf>> {
         if !kaynak.is_file() {
             return Ok(None);
         }
-        let hedef = kaynak.with_file_name("veri-guncelleme-oncesi.json");
+        let hedef = kaynak.with_file_name(hedef_ad);
         std::fs::copy(kaynak, &hedef)?;
         Ok(Some(hedef))
+    }
+
+    /// Güncelleme başlamadan önce `veri.json`'un yanına `veri-guncelleme-oncesi.json`
+    /// kopyası bırakır. Kaynak yoksa sessizce `Ok(None)` döner: yedeklenecek bir şey yok.
+    pub fn guncelleme_oncesi_yedek(kaynak: &Path) -> std::io::Result<Option<PathBuf>> {
+        Self::yan_kopya(kaynak, "veri-guncelleme-oncesi.json")
+    }
+
+    /// "Yedek yükle" öncesinde mevcut `veri.json`'un yanına
+    /// `veri-yukleme-oncesi.json` kopyası bırakır (B06: mevcut veri öncesinde
+    /// kopya alınmadan ezilmesin). Kaynak yoksa sessizce `Ok(None)` döner.
+    pub fn yukleme_oncesi_yedek(kaynak: &Path) -> std::io::Result<Option<PathBuf>> {
+        Self::yan_kopya(kaynak, "veri-yukleme-oncesi.json")
     }
 
     /// BOM'lu (`U+FEFF`) veya BOM'suz JSON metninden state üretir.
@@ -686,6 +699,21 @@ mod tests {
         assert_eq!(AppState::guncelleme_oncesi_yedek(&kaynak).unwrap(), None);
         std::fs::write(&kaynak, "{\"a\":1}").unwrap();
         let hedef = AppState::guncelleme_oncesi_yedek(&kaynak).unwrap().unwrap();
+        assert_eq!(std::fs::read_to_string(hedef).unwrap(), "{\"a\":1}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn yukleme_oncesi_yedek_kopyalar_ve_kaynak_yoksa_none() {
+        // B06: "Yedek yükle" öncesinde mevcut veri.json'un yanına
+        // veri-yukleme-oncesi.json kopyası bırakılmalı.
+        let dir = std::env::temp_dir().join(format!("fh-yukleme-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let kaynak = dir.join("veri.json");
+        assert_eq!(AppState::yukleme_oncesi_yedek(&kaynak).unwrap(), None);
+        std::fs::write(&kaynak, "{\"a\":1}").unwrap();
+        let hedef = AppState::yukleme_oncesi_yedek(&kaynak).unwrap().unwrap();
+        assert_eq!(hedef.file_name().unwrap(), "veri-yukleme-oncesi.json");
         assert_eq!(std::fs::read_to_string(hedef).unwrap(), "{\"a\":1}");
         let _ = std::fs::remove_dir_all(&dir);
     }
