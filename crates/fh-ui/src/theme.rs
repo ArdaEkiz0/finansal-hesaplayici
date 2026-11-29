@@ -248,6 +248,15 @@ fn sistem_fontlari(ctx: &egui::Context) {
         }
     }
 
+    // Yedek: egui'nin yerleşik Hack yüzü (zaten pakette) Proportional ailenin
+    // sonuna eklenir. Segoe yoksa (Mac/Linux, eksik Windows kurulumu) ⌘ ◈ ─ □ ×
+    // gibi glifler kutucuk yerine bu yüzden çizilir; mevcut yüzler değişmez.
+    let hack_var = fontlar.font_data.contains_key("Hack");
+    let prop = fontlar.families.entry(FontFamily::Proportional).or_default();
+    if hack_var && !prop.iter().any(|a| a == "Hack") {
+        prop.push("Hack".to_string());
+    }
+
     ctx.set_fonts(fontlar);
 }
 

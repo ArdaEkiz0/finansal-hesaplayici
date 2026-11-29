@@ -372,6 +372,10 @@ impl FhApp {
         let Some(g) = self.guncelleme.lock().ok().and_then(|k| k.clone()) else {
             return;
         };
+        // Güncellemeden önce veriyi yanına kopyala; başarısızlık güncellemeyi engellemez.
+        if let Err(e) = AppState::guncelleme_oncesi_yedek(&AppState::dosya_yolu()) {
+            self.bildir(format!("Güncelleme öncesi yedek alınamadı: {e}"));
+        }
         self.indirme_bildirildi = false;
         self.indiriliyor = true;
         if let Ok(mut kilit) = self.indirme_durumu.lock() {
@@ -526,6 +530,17 @@ impl FhApp {
         if karar.widget_degistir {
             self.state.widget.aktif = !self.state.widget.aktif;
             self.kaydet();
+        }
+        // Ctrl+Shift+C: sonucu panoya kopyala ("Panoya kopyala" düğmesiyle aynı yol).
+        // Ctrl+C metin kopyalamaya ait kalır; yalnız sonuç varken çalışır.
+        let kopya_kisayolu = ctx.input(|i| {
+            i.key_pressed(egui::Key::C) && i.modifiers.ctrl && i.modifiers.shift
+        });
+        if kopya_kisayolu && self.result.is_some() {
+            if let Ok(mut cb) = arboard::Clipboard::new() {
+                let _ = cb.set_text(self.sonuc_metni());
+            }
+            self.kopyalandi = Some(Instant::now());
         }
         if karar.pencereleri_kapat {
             self.p.gecmis = false;
@@ -1015,6 +1030,7 @@ impl FhApp {
             ui.style_mut().spacing.scroll.kinetic.rubber_band = false;
 
             egui::ScrollArea::vertical()
+                .id_salt("mod-nav-kaydirma")
                 .auto_shrink(false)
                 .max_height(kaydirma_y)
                 .animated(false)
@@ -1165,7 +1181,7 @@ impl FhApp {
         let Some(def) = def else {
             return;
         };
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("girdi-kaydirma").auto_shrink(false).show(ui, |ui| {
             for (n, f) in def.alanlar.iter().enumerate() {
                 if n > 0 {
                     ui.add_space(14.0);
@@ -1213,6 +1229,11 @@ impl FhApp {
                                 }
                             });
                     }
+                }
+                // Alan altı uyarı: hata mesajı hatalı alanın hemen altında görünür.
+                if let Some((_, mesaj)) = hatalar.iter().find(|(alan, _)| *alan == f.alan) {
+                    ui.add_space(4.0);
+                    ui.label(RichText::new(format!("⚠ {mesaj}")).size(T_SMALL).color(p.hata));
                 }
             }
 
@@ -1266,7 +1287,7 @@ impl FhApp {
         let res = self.result.clone();
         let bos = !self.girdi_dolu();
 
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("sonuc-kaydirma").auto_shrink(false).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("SONUÇ").size(T_SMALL).color(p.soluk).strong());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -2235,6 +2256,56 @@ impl FhApp {
     }
 }
 
+impl FhApp {
+    /// Dar düzende girdi (üst) + sonuç (alt) sütunu. `mod_secici` açıkken
+    /// mod listesi yerine üstte açılır liste gösterilir.
+    fn calisma_sutunu(&mut self, ui: &mut Ui, p: theme::Palet, koyu: bool, kenar: Stroke, mod_secici: bool) {
+        Frame::new()
+            .fill(p.arka)
+            .stroke(kenar)
+            .inner_margin(Margin::symmetric(16, 14))
+            .show(ui, |ui| {
+                theme::doku(ui, koyu);
+                if mod_secici {
+                    let secili = modes::mod_etiketi(&self.mode);
+                    let mut secilen: Option<&'static modes::ModeDef> = None;
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("MOD").size(T_SMALL).color(p.soluk).strong());
+                        egui::ComboBox::from_id_salt("dar-mod-secici")
+                            .width((ui.available_width() - 8.0).max(160.0))
+                            .selected_text(secili)
+                            .show_ui(ui, |ui| {
+                                for grup in modes::gruplar() {
+                                    ui.label(RichText::new(grup.to_uppercase()).size(T_BUILD).color(p.aksan).strong());
+                                    for m in MODLAR.iter().filter(|m| m.grup == grup) {
+                                        if ui.selectable_label(self.mode == m.id, m.etiket).clicked() {
+                                            secilen = Some(m);
+                                        }
+                                    }
+                                }
+                            });
+                    });
+                    if let Some(m) = secilen {
+                        self.mode = m.id.to_string();
+                        let e = self.girdi();
+                        modes::varsayilanlari_doldur(e, m.id);
+                    }
+                    ui.add_space(6.0);
+                }
+                let ust_y = (ui.available_height() * 0.5).clamp(200.0, 330.0);
+                ui.allocate_ui_with_layout(
+                    Vec2::new(ui.available_width(), ust_y),
+                    egui::Layout::top_down(Align::Min),
+                    |ui| self.girdi_panel(ui),
+                );
+                ui.add_space(8.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("dar-sonuc-kaydirma")
+                    .show(ui, |ui| self.sonuc_panel(ui));
+            });
+    }
+}
+
 impl eframe::App for FhApp {
     fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
@@ -2272,28 +2343,21 @@ impl eframe::App for FhApp {
             egui::Layout::top_down(Align::Min),
             |ui| {
                 if dar {
-                    ui.columns(2, |cols| {
-                        Frame::new()
-                            .fill(p.yuzey)
-                            .stroke(kenar)
-                            .inner_margin(Margin::symmetric(14, 14))
-                            .show(&mut cols[0], |ui| self.mod_nav_panel(ui, ana_y));
-                        Frame::new()
-                            .fill(p.arka)
-                            .stroke(kenar)
-                            .inner_margin(Margin::symmetric(16, 14))
-                            .show(&mut cols[1], |ui| {
-                                theme::doku(ui, koyu);
-                                let ust_y = (ui.available_height() * 0.5).clamp(200.0, 330.0);
-                                ui.allocate_ui_with_layout(
-                                    Vec2::new(ui.available_width(), ust_y),
-                                    egui::Layout::top_down(Align::Min),
-                                    |ui| self.girdi_panel(ui),
-                                );
-                                ui.add_space(8.0);
-                                egui::ScrollArea::vertical().show(ui, |ui| self.sonuc_panel(ui));
-                            });
-                    });
+                    // < 820 px: mod listesi sütunu kapanır, yerine çalışma alanının
+                    // üstünde tek satırlık mod seçici çıkar (yan yana iki sütun
+                    // 640-800 px'te girdi ve sonucu sıkıştırıyordu).
+                    if genis < 820.0 {
+                        self.calisma_sutunu(ui, p, koyu, kenar, true);
+                    } else {
+                        ui.columns(2, |cols| {
+                            Frame::new()
+                                .fill(p.yuzey)
+                                .stroke(kenar)
+                                .inner_margin(Margin::symmetric(14, 14))
+                                .show(&mut cols[0], |ui| self.mod_nav_panel(ui, ana_y));
+                            self.calisma_sutunu(&mut cols[1], p, koyu, kenar, false);
+                        });
+                    }
                 } else {
                     // Sabit oranlar: toplamları tam olarak ui.available_width().
                     let wt = ui.available_width();
