@@ -659,6 +659,11 @@ impl FhApp {
         };
         match AppState::from_backup(&value) {
             Some(s) => {
+                // B06: mevcut veri, yükleme yapılmadan önce yanına kopyalanır;
+                // kopya başarısız olursa kullanıcı uyarılır, yükleme engellenmez.
+                if let Err(e) = AppState::yukleme_oncesi_yedek(&AppState::dosya_yolu()) {
+                    self.bildir(format!("Mevcut veri kopyalanamadı: {e}"));
+                }
                 let mut yeni = s;
                 for m in MODLAR {
                     let e = yeni.inputs.entry(m.id.to_string()).or_default();
@@ -1456,12 +1461,9 @@ impl FhApp {
     fn donemi_kaydet(&mut self) {
         let mode = self.mode.clone();
         let e = self.girdi();
-        let (satis, alis, oran, devreden) = (
-            e.birinci.clone(),
-            e.ikinci.clone(),
-            e.oran.clone(),
-            e.ek1.clone(),
-        );
+        // B01: canlı hesapla aynı çözümleyici (parse_tr) — "1.000" her iki
+        // yolda da 1000; ham girdi arşive yazılmadan makine biçimine çevrilir.
+        let (satis, alis, oran, devreden) = modes::donem_girdileri(&e);
         let Some((hesaplanan, indirilecek, net, odenecek)) =
             compute_donem_net(&satis, &alis, &devreden, &oran)
         else {

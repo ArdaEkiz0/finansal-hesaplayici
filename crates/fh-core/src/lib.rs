@@ -8,7 +8,7 @@ mod format;
 mod modes;
 mod words;
 
-pub use format::{format_tr, parse_tr};
+pub use format::{format_tr, machine, parse_tr};
 pub use words::para_yazisi;
 
 use serde::{Deserialize, Serialize};

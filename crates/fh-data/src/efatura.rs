@@ -77,7 +77,39 @@ fn kdv_ipucu(h: &str) -> bool {
     h.to_lowercase().contains("kdv")
 }
 
+/// Noktanın solundaki kısım geçerli bir binlik gruplama mı diye bakar:
+/// ilk grup 1-3 hane, sonraki her grup tam 3 hane (başta isteğe bağlı `-`).
+/// "1", "1.234", "-12.345" uygun; "1234" veya "1.23" uygun değil.
+fn binlik_gruplari_uygun(onceki: &[u8]) -> bool {
+    let onceki = onceki.strip_prefix(b"-").unwrap_or(onceki);
+    if onceki.is_empty() {
+        return false;
+    }
+    let ilk = onceki.iter().take_while(|c| c.is_ascii_digit()).count();
+    if !(1..=3).contains(&ilk) {
+        return false;
+    }
+    let mut i = ilk;
+    while i < onceki.len() {
+        if onceki[i] != b'.' {
+            return false;
+        }
+        let hane = onceki[i + 1..]
+            .iter()
+            .take_while(|c| c.is_ascii_digit())
+            .count();
+        if hane != 3 {
+            return false;
+        }
+        i += 1 + hane;
+    }
+    true
+}
+
 /// `/\.(\d{3})(?=[^\d]|$)/g` — binlik noktalarını kaldırır, ondalık noktasını korur.
+/// Nokta ancak solundaki kısım geçerli binlik gruplama ise ("1.234", "1.234.567")
+/// silinir; "1234.567" gibi makine biçimli ondalıkta ilk grup 4 hane olduğu için
+/// nokta ondalık sayılır ve korunur (B02: değer 1000 kat büyümesin).
 fn binlik_noktalari_sil(t: &str) -> String {
     let b = t.as_bytes();
     let mut out = String::with_capacity(t.len());
@@ -89,6 +121,7 @@ fn binlik_noktalari_sil(t: &str) -> String {
             && b[i + 2].is_ascii_digit()
             && b[i + 3].is_ascii_digit()
             && (i + 4 == b.len() || !b[i + 4].is_ascii_digit())
+            && binlik_gruplari_uygun(&b[..i])
         {
             i += 1;
         } else {
@@ -306,6 +339,26 @@ mod tests {
     fn binlik_nokta_ondegeri() {
         assert_eq!(sayi_temizle("1.234.567,89"), Some("1234567.89".to_string()));
         assert_eq!(sayi_temizle("1.234"), Some("1234".to_string()));
+    }
+
+    #[test]
+    fn uc_ondalikli_makine_degeri_buyutulmez() {
+        // B02: başlıksız makine biçimli CSV'de "1234.567" binlik sanılıp
+        // nokta silinirse değer 1000 kat büyür; nokta ondalık olarak kalmalı.
+        assert_eq!(sayi_temizle("1234.567"), Some("1234.567".to_string()));
+        assert_eq!(sayi_temizle("1234567.890"), Some("1234567.890".to_string()));
+        // Binlik gruplama tam ise (ilk grup 1-3 hane) nokta hâlâ silinir.
+        assert_eq!(sayi_temizle("1.234.567"), Some("1234567".to_string()));
+        assert_eq!(sayi_temizle("-1.234"), Some("-1234".to_string()));
+        assert_eq!(sayi_temizle("12.345.678"), Some("12345678".to_string()));
+    }
+
+    #[test]
+    fn basliksiz_tek_sutun_uc_ondalikli_makine_biçimi() {
+        // B02 uçtan uca: tek sütunlu makine biçimli içe aktarma 1000 kat
+        // büyümesin.
+        let s = "1234.567\n1234567.890";
+        assert_eq!(efatura_matrahlar(s), vec!["1234.567", "1234567.890"]);
     }
 
     // --- P5: tek sütunlu virgüllü girdide virgül ondalık sayılır ---
