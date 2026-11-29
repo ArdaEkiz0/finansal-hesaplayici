@@ -445,6 +445,13 @@ pub const MODLAR: &[ModeDef] = &[
                 secenekler: &[],
             },
             FieldDef {
+                alan: Alan::TevkifatPay,
+                etiket: "Tevkifat payı (yalnız Tevkifat alt modu)",
+                ipucu: "",
+                tur: FieldKind::PaySecim,
+                secenekler: SEC_PAY,
+            },
+            FieldDef {
                 alan: Alan::Ek1,
                 etiket: "Satırlar",
                 ipucu: "Her satır: tutar;oran",
@@ -678,6 +685,12 @@ pub fn parse_hatalari(inp: &InputState) -> Vec<(Alan, String)> {
         })
         .map(|(alan, ad)| (*alan, format!("{ad}: geçerli bir tam sayı girin")))
         .collect()
+}
+
+/// Alanın şu girdi durumunda gösterilip gösterilmeyeceği: toplu hesapta
+/// tevkifat payı yalnız "Tevkifat" alt modunda anlamlıdır (B04).
+pub fn alan_gorunur(mod_id: &str, alan: Alan, inp: &InputState) -> bool {
+    !(mod_id == "batch" && alan == Alan::TevkifatPay && inp.secim != "tevkifat")
 }
 
 /// UI alanlarından `fh_core::Girdi` üretir — formül yok, yalnızca eşleme.
@@ -1059,6 +1072,24 @@ mod tests {
         i.tevkifat_pay = "5".into();
         i.ek1 = "10000".into();
         assert_eq!(hesapla_ui("batch", &i).ana, "11000");
+    }
+
+    #[test]
+    fn batch_tevkifat_payi_arayuzden_secilebilir() {
+        // B04: toplu hesapta pay alanı tanımda yoktu; kullanıcı hep 1/10 alıyordu.
+        let def = MODLAR.iter().find(|m| m.id == "batch").unwrap();
+        assert!(def.alanlar.iter().any(|f| f.alan == Alan::TevkifatPay
+            && f.tur == FieldKind::PaySecim));
+        let mut i = ui("batch", "", "", "20");
+        assert!(!alan_gorunur("batch", Alan::TevkifatPay, &i));
+        assert!(alan_gorunur("batch", Alan::Oran, &i));
+        i.secim = "tevkifat".into();
+        assert!(alan_gorunur("batch", Alan::TevkifatPay, &i));
+        assert!(alan_gorunur("tevkifat", Alan::TevkifatPay, &i));
+        i.ek1 = "10000".into();
+        let bir = hesapla_ui("batch", &i).ana;
+        i.tevkifat_pay = "5".into();
+        assert_ne!(bir, hesapla_ui("batch", &i).ana);
     }
 
     #[test]

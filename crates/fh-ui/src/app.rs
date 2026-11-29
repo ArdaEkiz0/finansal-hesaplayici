@@ -1188,6 +1188,14 @@ impl FhApp {
         };
         egui::ScrollArea::vertical().id_salt("girdi-kaydirma").auto_shrink(false).show(ui, |ui| {
             for (n, f) in def.alanlar.iter().enumerate() {
+                let gorunur = crate::modes::alan_gorunur(
+                    &mode,
+                    f.alan,
+                    &self.state.inputs.get(&mode).cloned().unwrap_or_default(),
+                );
+                if !gorunur {
+                    continue;
+                }
                 if n > 0 {
                     ui.add_space(14.0);
                 }
