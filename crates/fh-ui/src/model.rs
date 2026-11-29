@@ -30,7 +30,8 @@ pub const PENCERE_AYARLARI: PencereAyarlari = PencereAyarlari {
     maksimum_acilis: true,
     persist_window: false,
     inner_size: [1280.0, 740.0],
-    min_inner_size: [640.0, 480.0],
+    // 760: üst şerit (9 araç düğmesi + 3 pencere kontrolü) bu genişliğin altında sığmaz.
+    min_inner_size: [760.0, 480.0],
 };
 
 /// Mini widget'ın kalıcı ayarları. Yedek JSON'unda üst düzey `widget`
