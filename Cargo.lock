@@ -1052,6 +1052,7 @@ version = "5.7.8"
 dependencies = [
  "rust_decimal",
  "serde",
+ "tr-sayi",
 ]
 
 [[package]]
@@ -3155,6 +3156,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "baa693a8032d7e1cada7d0041e96126df243179ff061456783ac7f12bda4744c"
 dependencies = [
  "winnow",
+]
+
+[[package]]
+name = "tr-sayi"
+version = "0.1.0"
+source = "git+https://github.com/ArdaEkiz0/tr-sayi?branch=main#81929a02c44b6499988354bff6f339d8039e41ae"
+dependencies = [
+ "rust_decimal",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
