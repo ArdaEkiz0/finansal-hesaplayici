@@ -9,3 +9,4 @@ description = "Turk mali hesaplayici - hesaplama cekirdegi"
 [dependencies]
 rust_decimal.workspace = true
 serde.workspace = true
+tr-sayi.workspace = true

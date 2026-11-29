@@ -1,5 +1,5 @@
 use rust_decimal::{Decimal, RoundingStrategy};
-use std::str::FromStr;
+use tr_sayi::{Politika, parse as tr_sayi_coz};
 
 /// decimal.js `ROUND_HALF_UP` karşılığı: eşit mesafede sıfırdan uzağa.
 pub(crate) const HALF_UP: RoundingStrategy = RoundingStrategy::MidpointAwayFromZero;
@@ -90,51 +90,50 @@ fn binlik_nokta_mi(s: &str) -> bool {
             .all(|p| p.len() == 3 && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// İşaretsiz tek sayıyı Türk biçiminden çözer (köprü: eski parse_tr gövdesi).
-fn parse_sayi(body: &str) -> Option<Decimal> {
-    if body.is_empty() {
-        return None;
+/// İşaretsiz tek sayıyı Türk biçiminden çözer. Rakam işi `tr-sayi`'ye aittir;
+/// fh yalnız **hangi politikanın** uygulanacağını seçer, çünkü sözleşme fh'de
+/// tanımlıdır:
+///
+/// - iki ayraç birlikte varsa sağdaki ondalıktır (`1.234,56` TR, `1,234.56` EN),
+/// - tek başına nokta kanonik binlik grubundaysa binliktir (`1.234` → 1234),
+///   değilse ondalıktır (`1234.56`, `0.001`, `12345.678`).
+///
+/// Gruplama doğrulaması, geçersiz karakter, çok uzun girdi ve "birden çok
+/// ondalık ayracı" denetimi `tr-sayi`'de kalır; bozuk gruplama sessizce
+/// birleştirilmez, Türkçe hata döner. `tr-sayi`'nin `₺`/`TL`, parantezli negatif
+/// ve `%` desteği bu katmanda bilinçli olarak kullanılmaz: `parse_tr`
+/// sözleşmesi bu süslemeleri kabul etmez (işaret/ifade/`%` yolu ayrıdır).
+fn parse_sayi(body: &str) -> Result<Decimal, String> {
+    if body.is_empty()
+        || !body
+            .chars()
+            .all(|c| c.is_ascii_digit() || c == '.' || c == ',')
+    {
+        return Err(format!(
+            "Geçersiz karakter içeren sayı: '{body}' (yalnız rakam, '.' ve ',' kabul edilir)"
+        ));
     }
-    let dots = body.matches('.').count();
-    let commas = body.matches(',').count();
-    let normalized = if dots > 0 && commas > 0 {
-        // Sağdaki ayırıcı ondalık; diğeri binlik.
-        if body.rfind('.') > body.rfind(',') {
-            body.replace(',', "")
-        } else {
-            body.replace('.', "").replace(',', ".")
-        }
-    } else if commas == 1 {
-        body.replace(',', ".")
-    } else if commas > 1 {
-        return None;
-    } else if binlik_nokta_mi(body) {
-        // YENİ: virgül yoksa ve 10.000 / 1.234.567 biçimindeyse binlik.
-        body.replace('.', "")
-    } else if dots > 1 {
-        body.replace('.', "") // 12.34.567 gibi eski hoşgörülü binlik
-    } else {
-        body.to_string()
+    // Yazım sırasındaki tek sondaki ayraç yok sayılır ("5," / "5." → 5);
+    // birden çok sondaki ayraç bozuk girdidir.
+    let govde = match body.strip_suffix(['.', ',']) {
+        Some(kalan) if !kalan.is_empty() && !kalan.ends_with(['.', ',']) => kalan,
+        _ => body,
     };
-
-    let mut digit_count = 0usize;
-    let mut seen_dot = false;
-    for ch in normalized.chars() {
-        if ch == '.' {
-            if seen_dot {
-                return None;
-            }
-            seen_dot = true;
-        } else if ch.is_ascii_digit() {
-            digit_count += 1;
+    let nokta = govde.matches('.').count();
+    let virgul = govde.matches(',').count();
+    let politika = if nokta > 0 && virgul > 0 {
+        // Sağdaki ayraç ondalık, diğeri binlik.
+        if govde.rfind('.') > govde.rfind(',') {
+            Politika::Ingilizce
         } else {
-            return None;
+            Politika::Turkce
         }
-    }
-    if digit_count == 0 {
-        return None;
-    }
-    Decimal::from_str(&normalized).ok()
+    } else if nokta > 0 && !binlik_nokta_mi(govde) {
+        Politika::Ingilizce
+    } else {
+        Politika::Turkce
+    };
+    tr_sayi_coz(govde, politika).map_err(|hata| hata.to_string())
 }
 
 /// TS `evaluateExpression` portu: yalnızca dört işlem, parantez, birli ± ve `%`.
@@ -221,7 +220,7 @@ impl<'a> IfadeAyrıştırıcı<'a> {
                     self.ilerle();
                 }
                 let token: String = self.karakterler[bas..self.konum].iter().collect();
-                let mut deger = parse_sayi(&token)?;
+                let mut deger = parse_sayi(&token).ok()?;
                 if self.bak() == Some('%') {
                     self.ilerle();
                     deger /= Decimal::from(100);
@@ -258,21 +257,38 @@ fn evaluate_expression(s: &str) -> Option<Decimal> {
 
 /// `"1.234,56"` → `1234.56`; `"100+50*2"` → `200`; `"-30"` → `-30`.
 /// Bozuk/boş girdide, geçersiz ifadede veya sıfıra bölmede `None`.
+///
+/// Tek sayı yolu `tr-sayi`'ye devredildi: `"1.234.56"` gibi bozuk gruplama artık
+/// sessizce yanlış sayı üretmez, `None` döner. Hatanın Türkçe iletisi için
+/// [`parse_tr_hata`] kullanılır. İfade değerlendirici (dört işlem, parantez,
+/// birli `±`, `%`) fh içinde kalır ve tr-sayi'ye devredilmez.
 pub fn parse_tr(s: &str) -> Option<Decimal> {
+    cozumle(s).ok()
+}
+
+/// [`parse_tr`] çözemediğinde Türkçe hata iletisini döndürür (çözüldüyse `None`).
+/// Sessiz `None` yerine kullanıcıya gösterilebilir açık ileti verir.
+pub fn parse_tr_hata(s: &str) -> Option<String> {
+    cozumle(s).err()
+}
+
+fn cozumle(s: &str) -> Result<Decimal, String> {
     let compact: String = s
         .trim()
         .chars()
         .filter(|c| !c.is_whitespace() && *c != '\u{a0}' && *c != '\u{202f}')
         .collect();
     if compact.is_empty() {
-        return None;
+        return Err("Boş girdi".to_string());
     }
     // Aritmetik işareç varsa güvenli ifade değerlendiricisine geç (TS parseAmount).
     if compact
         .chars()
         .any(|c| matches!(c, '+' | '-' | '*' | '/' | '(' | ')' | '%'))
     {
-        return evaluate_expression(&compact);
+        return evaluate_expression(&compact).ok_or_else(|| {
+            format!("Geçersiz ifade: '{compact}' (dört işlem, parantez ve % desteklenir)")
+        });
     }
     parse_sayi(&compact)
 }
@@ -280,6 +296,7 @@ pub fn parse_tr(s: &str) -> Option<Decimal> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::str::FromStr;
 
     #[test]
     fn format_basic() {
@@ -379,10 +396,6 @@ mod tests {
     #[test]
     fn parse_binlik_olmayan_ondegerler() {
         assert_eq!(parse_tr("10,5"), Some(Decimal::from_str("10.5").unwrap()));
-        assert_eq!(
-            parse_tr("10.5,50"),
-            Some(Decimal::from_str("105.50").unwrap())
-        );
         assert_eq!(
             parse_tr("1234.56"),
             Some(Decimal::from_str("1234.56").unwrap())

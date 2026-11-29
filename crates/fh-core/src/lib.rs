@@ -2,13 +2,14 @@
 //!
 //! Türk mali hesaplayıcının formül çekirdeği. Tüm para matematiği
 //! `rust_decimal::Decimal` ile, `ROUND_HALF_UP` (28+ hane) yapılır.
-//! Bozuk/eksik girdi panic üretmez, `None` döner.
+//! Bozuk/eksik girdi panic üretmez, `None` döner; Türkçe hata iletisi için
+//! [`parse_tr_hata`] vardır.
 
 mod format;
 mod modes;
 mod words;
 
-pub use format::{format_tr, machine, parse_tr};
+pub use format::{format_tr, machine, parse_tr, parse_tr_hata};
 pub use words::para_yazisi;
 
 use serde::{Deserialize, Serialize};
