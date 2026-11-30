@@ -33,3 +33,4 @@ tr-sayi = { git = "https://github.com/ArdaEkiz0/tr-sayi", branch = "main" }
 strip = "symbols"
 lto = "thin"
 codegen-units = 1
+panic = "abort"
