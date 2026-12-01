@@ -1,5 +1,11 @@
 //! Finansal Hesaplayici — eframe/egui masaüstü uygulaması (çevrimdışı).
 
+// Windows'ta console-subsystem varsayılanı, GUI ile birlikte bir CMD penceresi
+// açıyordu; o pencereyi kapatmak tüm uygulamayı (ana süreci) öldürüyordu. Bu
+// attribute Windows derlemesini GUI-subsystem'e geçirir (diğer platformlarda
+// etkisizdir).
+#![windows_subsystem = "windows"]
+
 mod app;
 mod commands;
 mod kararlar;

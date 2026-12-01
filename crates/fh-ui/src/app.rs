@@ -944,12 +944,19 @@ impl FhApp {
     // ---------- sol: dikey mod navigasyonu ----------
 
     /// Sol raydaki tek mod satırı. Aktif satırda cyan şerit + mavi zemin görünür.
+    ///
+    /// Pasif satır metni önceden `p.ikinci` kullanıyordu; bazı Windows
+    /// kurulumlarında (GPU sürücüsüz/yazılım render) bu ton gözle fark
+    /// edilir biçimde soluklaşıp okunamaz hale geliyordu. Aktif/pasif ayrımı
+    /// zaten zemin dolgusu + sol şerit ile yapıldığından metin rengini tek
+    /// tona (p.metin) sabitlemek okunurluğu garantiler, renk ayrımına bağımlı
+    /// bırakmaz.
     fn mod_satiri(&mut self, ui: &mut Ui, m: &ModeDef, p: Palet) -> egui::Response {
         let aktif = self.mode == m.id;
         let mut b = egui::Button::new(
             RichText::new(m.etiket)
                 .size(T_BODY)
-                .color(if aktif { p.metin } else { p.ikinci })
+                .color(p.metin)
                 .strong(),
         )
         .corner_radius(CornerRadius::same(6))
