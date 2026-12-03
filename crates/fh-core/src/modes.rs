@@ -34,8 +34,28 @@ fn amount(s: &str) -> Option<Decimal> {
     parse_tr(s)
 }
 
+/// B-kirmizi-1: oran alanlarında "%20" (önek) kabul edilirken "20%" (sonek)
+/// `parse_tr`'nin ifade değerlendiricisinde "bölü yüz" sayılıp 0,20'ye
+/// dönüşüyor, `yuzde_gecerli` onu geçerli bir oran sanıyordu (100 kat sapma).
+/// Bu alanlarda '%' bir aritmetik işleç değil, birim işaretidir: önek/sonek
+/// olarak bir kez soyulur, öyle çözümlenir — "%20" ve "20%" aynı sonucu verir.
+fn oran_str(s: &str) -> std::borrow::Cow<'_, str> {
+    let t = s.trim();
+    if let Some(rest) = t.strip_prefix('%') {
+        std::borrow::Cow::Borrowed(rest)
+    } else if let Some(rest) = t.strip_suffix('%') {
+        std::borrow::Cow::Borrowed(rest)
+    } else {
+        std::borrow::Cow::Borrowed(t)
+    }
+}
+
+fn parse_oran(s: &str) -> Option<Decimal> {
+    parse_tr(&oran_str(s))
+}
+
 fn rate(g: &Girdi) -> Option<Decimal> {
-    parse_tr(&g.oran).or_else(|| parse_tr(&g.ikinci))
+    parse_oran(&g.oran).or_else(|| parse_oran(&g.ikinci))
 }
 
 /// Yüzde bazlı oranların (KDV, stopaj, indirim, amortisman…) makul aralığı.
@@ -130,12 +150,13 @@ fn chained(
     let mut price = original;
     let mut steps = Vec::with_capacity(discounts.len());
     for &d in discounts {
-        price -= price * d / dec(100);
+        let dusus = price.checked_mul(d)?.checked_div(dec(100))?;
+        price = price.checked_sub(dusus)?;
         let price = dp2(price);
         steps.push((d, price));
     }
     let price = dp2(price);
-    Some((price, dp2(original - price), steps))
+    Some((price, dp2(original.checked_sub(price)?), steps))
 }
 
 /// Üs alma. `rust_decimal`ın `powd`/`exp` metotları taşmada **panic** atar;
@@ -340,8 +361,8 @@ fn kdv(g: &Girdi) -> Option<HesapSonucu> {
         return None;
     }
     if extract {
-        let net = dp2(a / divisor);
-        let tax = dp2(a - net);
+        let net = dp2(a.checked_div(divisor)?);
+        let tax = dp2(a.checked_sub(net)?);
         Some(out(
             tax,
             Some(net),
@@ -358,8 +379,8 @@ fn kdv(g: &Girdi) -> Option<HesapSonucu> {
             ),
         ))
     } else {
-        let tax = dp2(a * r / dec(100));
-        let total = dp2(a + tax);
+        let tax = dp2(a.checked_mul(r)?.checked_div(dec(100))?);
+        let total = dp2(a.checked_add(tax)?);
         Some(out(
             tax,
             Some(total),
@@ -393,8 +414,8 @@ fn stopaj(g: &Girdi) -> Option<HesapSonucu> {
         if divisor <= Decimal::ZERO {
             return None;
         }
-        let brut = gross / divisor;
-        let cut = dp2(brut - gross);
+        let brut = gross.checked_div(divisor)?;
+        let cut = dp2(brut.checked_sub(gross)?);
         Some(out(
             cut,
             Some(dp2(brut)),
@@ -410,8 +431,8 @@ fn stopaj(g: &Girdi) -> Option<HesapSonucu> {
             ),
         ))
     } else {
-        let cut = dp2(gross * r / dec(100));
-        let net = dp2(gross - cut);
+        let cut = dp2(gross.checked_mul(r)?.checked_div(dec(100))?);
+        let net = dp2(gross.checked_sub(cut)?);
         Some(out(
             cut,
             Some(net),
@@ -440,9 +461,9 @@ fn tevkifat(g: &Girdi) -> Option<HesapSonucu> {
     if !(1..=10).contains(&pay) {
         return None;
     }
-    let kdv = dp2(matrah * oran / dec(100));
-    let tev = dp2(kdv * dec(pay as i64) / dec(10));
-    let saticiya = dp2(matrah + kdv - tev);
+    let kdv = dp2(matrah.checked_mul(oran)?.checked_div(dec(100))?);
+    let tev = dp2(kdv.checked_mul(dec(pay as i64))?.checked_div(dec(10))?);
+    let saticiya = dp2(matrah.checked_add(kdv)?.checked_sub(tev)?);
     let mut rows = vec![
         row("Matrah", matrah),
         row(format!("%{} KDV", machine(oran)), kdv),
@@ -486,11 +507,11 @@ fn fiyat(g: &Girdi) -> Option<HesapSonucu> {
         return None;
     }
     let (sonuc, tax, label) = if extract {
-        let net = dp2(matrah / divisor);
-        (net, dp2(matrah - net), "Ödenecek")
+        let net = dp2(matrah.checked_div(divisor)?);
+        (net, dp2(matrah.checked_sub(net)?), "Ödenecek")
     } else {
-        let tax = dp2(matrah * oran / dec(100));
-        (dp2(matrah + tax), tax, "Toplam")
+        let tax = dp2(matrah.checked_mul(oran)?.checked_div(dec(100))?);
+        (dp2(matrah.checked_add(tax)?), tax, "Toplam")
     };
     let mut rows = vec![
         row(label, sonuc),
@@ -534,11 +555,11 @@ fn kdv_compare(g: &Girdi) -> Option<HesapSonucu> {
     if divisor <= Decimal::ZERO {
         return None;
     }
-    let extract_net = dp2(a / divisor);
-    let extract_tax = dp2(a - extract_net);
-    let inject_tax = dp2(a * oran / dec(100));
-    let inject_total = dp2(a + inject_tax);
-    let diff = dp2(inject_tax - extract_tax);
+    let extract_net = dp2(a.checked_div(divisor)?);
+    let extract_tax = dp2(a.checked_sub(extract_net)?);
+    let inject_tax = dp2(a.checked_mul(oran)?.checked_div(dec(100))?);
+    let inject_total = dp2(a.checked_add(inject_tax)?);
+    let diff = dp2(inject_tax.checked_sub(extract_tax)?);
     Some(out(
         diff,
         Some(inject_total),
@@ -561,7 +582,7 @@ fn kdv_compare(g: &Girdi) -> Option<HesapSonucu> {
 
 fn margin(g: &Girdi) -> Option<HesapSonucu> {
     let cost = amount(&g.birinci)?;
-    let target = parse_tr(&g.ikinci).or_else(|| parse_tr(&g.oran))?;
+    let target = parse_oran(&g.ikinci).or_else(|| parse_oran(&g.oran))?;
     let divisor = Decimal::ONE - target / dec(100);
     if target >= dec(100) || target < Decimal::ZERO || divisor <= Decimal::ZERO {
         return Some(out(
@@ -575,12 +596,12 @@ fn margin(g: &Girdi) -> Option<HesapSonucu> {
             "Geçersiz hedef marj".to_string(),
         ));
     }
-    let sp = dp2(cost / divisor);
-    let profit = dp2(sp - cost);
+    let sp = dp2(cost.checked_div(divisor)?);
+    let profit = dp2(sp.checked_sub(cost)?);
     let mp = if sp.is_zero() {
         Decimal::ZERO
     } else {
-        dp4(profit / sp * dec(100))
+        dp4(profit.checked_div(sp)?.checked_mul(dec(100))?)
     };
     Some(out(
         sp,
@@ -597,7 +618,7 @@ fn margin(g: &Girdi) -> Option<HesapSonucu> {
 
 fn markup(g: &Girdi) -> Option<HesapSonucu> {
     let cost = amount(&g.birinci)?;
-    let target = parse_tr(&g.ikinci).or_else(|| parse_tr(&g.oran))?;
+    let target = parse_oran(&g.ikinci).or_else(|| parse_oran(&g.oran))?;
     if target < Decimal::ZERO {
         return Some(out(
             dp2(cost),
@@ -610,12 +631,12 @@ fn markup(g: &Girdi) -> Option<HesapSonucu> {
             "Negatif kâr oranı".to_string(),
         ));
     }
-    let profit = dp2(cost * target / dec(100));
-    let sp = dp2(cost + profit);
+    let profit = dp2(cost.checked_mul(target)?.checked_div(dec(100))?);
+    let sp = dp2(cost.checked_add(profit)?);
     let mp = if sp.is_zero() {
         Decimal::ZERO
     } else {
-        dp4(profit / sp * dec(100))
+        dp4(profit.checked_div(sp)?.checked_mul(dec(100))?)
     };
     Some(out(
         sp,
@@ -635,7 +656,7 @@ fn discount(g: &Girdi) -> Option<HesapSonucu> {
     // B07: çözülemeyen indirim token'ı sessizce atılmaz, uyarı satırı olur.
     let (mut rates, gecersiz_indirimler) = indirim_tokenlari(&g.ek);
     if rates.is_empty() {
-        rates.extend(parse_tr(&g.ikinci));
+        rates.extend(parse_oran(&g.ikinci));
     }
     if rates.is_empty() {
         return None;
@@ -644,7 +665,7 @@ fn discount(g: &Girdi) -> Option<HesapSonucu> {
     let effective = if original.is_zero() {
         Decimal::ZERO
     } else {
-        dp4(saved / original * dec(100))
+        dp4(saved.checked_div(original)?.checked_mul(dec(100))?)
     };
     let mut rows = vec![
         row("Son Fiyat", final_price),
@@ -677,17 +698,20 @@ fn discount(g: &Girdi) -> Option<HesapSonucu> {
 fn percent(g: &Girdi) -> Option<HesapSonucu> {
     let p = amount(&g.birinci)?;
     let value = parse_tr(&g.ikinci).or_else(|| parse_tr(&g.oran))?;
-    let of = dp4(value * p / dec(100));
+    let of = dp4(value.checked_mul(p)?.checked_div(dec(100))?);
     // TS calculatePercentChange(oldValue=p, newValue=value): (value−p)/|p|*100, p==0 koruması.
     let change = if p.is_zero() {
         Decimal::ZERO
     } else {
-        dp2((value - p) / p.abs() * dec(100))
+        dp2(value
+            .checked_sub(p)?
+            .checked_div(p.abs())?
+            .checked_mul(dec(100))?)
     };
     let reverse = if p.is_zero() || p == dec(-100) {
         dp2(value)
     } else {
-        dp2(value / (p / dec(100) + Decimal::ONE))
+        dp2(value.checked_div(p.checked_div(dec(100))?.checked_add(Decimal::ONE)?)?)
     };
     Some(out(
         of,
@@ -708,7 +732,7 @@ fn percent(g: &Girdi) -> Option<HesapSonucu> {
 
 fn compound(g: &Girdi) -> Option<HesapSonucu> {
     let principal = amount(&g.birinci)?;
-    let annual = parse_tr(&g.ikinci).or_else(|| parse_tr(&g.oran))?;
+    let annual = parse_oran(&g.ikinci).or_else(|| parse_oran(&g.oran))?;
     let years = ek(g, 0).or_else(|| {
         if g.yil > 0 {
             Some(dec(g.yil as i64))
@@ -765,10 +789,13 @@ fn compound(g: &Girdi) -> Option<HesapSonucu> {
 
 fn gecikme(g: &Girdi) -> Option<HesapSonucu> {
     let principal = amount(&g.birinci)?;
-    let rate = parse_tr(&g.ikinci).or_else(|| parse_tr(&g.oran))?;
+    let rate = parse_oran(&g.ikinci).or_else(|| parse_oran(&g.oran))?;
+    // B-kirmizi-3: `g.gun > 0` negatif günü de "verilmedi" sayıp sessizce
+    // varsayılan 30 güne düşürüyordu; `!= 0` negatif günü de taşır ki aşağıdaki
+    // `days < 0` koruması onu yakalayabilsin (ek[0] ile aynı davranış).
     let days = ek(g, 0)
         .or_else(|| {
-            if g.gun > 0 {
+            if g.gun != 0 {
                 Some(dec(g.gun as i64))
             } else {
                 None
@@ -778,8 +805,14 @@ fn gecikme(g: &Girdi) -> Option<HesapSonucu> {
     if days < Decimal::ZERO {
         return None;
     }
-    let interest = dp2(principal * rate / dec(100) * days / dec(30));
-    let total = dp2(principal + interest);
+    let interest = dp2(
+        principal
+            .checked_mul(rate)?
+            .checked_div(dec(100))?
+            .checked_mul(days)?
+            .checked_div(dec(30))?,
+    );
+    let total = dp2(principal.checked_add(interest)?);
     Some(out(
         interest,
         Some(total),
@@ -806,8 +839,8 @@ fn amortisman(g: &Girdi) -> Option<HesapSonucu> {
         .unwrap_or(5)
         .clamp(1, 50);
     let years_dec = dec(years as i64);
-    let oran = parse_tr(&g.oran)
-        .or_else(|| parse_tr(&g.ikinci))
+    let oran = parse_oran(&g.oran)
+        .or_else(|| parse_oran(&g.ikinci))
         .unwrap_or(dec(100) / years_dec);
     if !yuzde_gecerli(oran) {
         return None;
@@ -817,23 +850,23 @@ fn amortisman(g: &Girdi) -> Option<HesapSonucu> {
             .map(|s| s.trim().eq_ignore_ascii_case("azalan"))
             .unwrap_or(false)
             || g.tevkifat_kod.trim().eq_ignore_ascii_case("azalan");
-    let r = oran / dec(100);
-    let annual = cost * r;
+    let r = oran.checked_div(dec(100))?;
+    let annual = cost.checked_mul(r)?;
     let mut book = cost;
     let mut rows = Vec::new();
     let mut total = Decimal::ZERO;
     for y in 1..=years {
         let dep = if declining {
-            (book * r * dec(2)).min(book)
+            book.checked_mul(r)?.checked_mul(dec(2))?.min(book)
         } else {
             annual.min(book)
         };
         if dep <= Decimal::ZERO {
             break;
         }
-        book -= dep;
+        book = book.checked_sub(dep)?;
         let dep = dp2(dep);
-        total += dep;
+        total = total.checked_add(dep)?;
         rows.push((
             format!(
                 "Yıl {y} (kalan {})",
@@ -884,7 +917,11 @@ fn doviz(g: &Girdi) -> Option<HesapSonucu> {
     let to_tl = !direction.trim().eq_ignore_ascii_case("fromTL")
         && !direction.trim().eq_ignore_ascii_case("TLden")
         && !direction.trim().eq_ignore_ascii_case("fromtl");
-    let result = dp2(if to_tl { a * kur } else { a / kur });
+    let result = dp2(if to_tl {
+        a.checked_mul(kur)?
+    } else {
+        a.checked_div(kur)?
+    });
     let currency = if g.tevkifat_kod.trim().is_empty() {
         "DÖVİZ"
     } else {
@@ -918,7 +955,7 @@ fn batch(g: &Girdi) -> Option<HesapSonucu> {
     if mode == "tevkifat" && !(1..=10).contains(&g.tevkifat_pay) {
         return None;
     }
-    let default_rate = parse_tr(&g.oran);
+    let default_rate = parse_oran(&g.oran);
     let lines: Vec<String> = if g.ek.is_empty() {
         g.birinci.lines().map(|s| s.to_string()).collect()
     } else {
@@ -935,9 +972,9 @@ fn batch(g: &Girdi) -> Option<HesapSonucu> {
             continue;
         }
         let (value_str, line_rate) = if let Some((a, b)) = line.split_once(';') {
-            (a, parse_tr(b))
+            (a, parse_oran(b))
         } else if let Some((a, b)) = line.split_once('|') {
-            (a, parse_tr(b))
+            (a, parse_oran(b))
         } else {
             (line, None)
         };
@@ -952,23 +989,31 @@ fn batch(g: &Girdi) -> Option<HesapSonucu> {
         if !yuzde_gecerli(r) {
             continue; // aralık dışı oran: satır yok sayılır, 0 üretilmez
         }
-        valid += 1;
-        base_sum += value;
-        let (main, tax) = match mode.as_str() {
+        // Taşan (çok büyük yapıştırılmış) satır bütün toplu hesabı çökertmez —
+        // mevcut "aralık dışı oran" davranışıyla aynı şekilde bu satır atlanır.
+        let sonuc: Option<(Decimal, Decimal)> = (|| match mode.as_str() {
             "stopaj" => {
-                let t = dp2(value * r / dec(100));
-                (dp2(value - t), t)
+                let t = dp2(value.checked_mul(r)?.checked_div(dec(100))?);
+                Some((dp2(value.checked_sub(t)?), t))
             }
             "tevkifat" => {
-                let kdv = dp2(value * r / dec(100));
-                let t = dp2(kdv * dec(g.tevkifat_pay as i64) / dec(10));
-                (dp2(value + kdv - t), t)
+                let kdv = dp2(value.checked_mul(r)?.checked_div(dec(100))?);
+                let t = dp2(kdv
+                    .checked_mul(dec(g.tevkifat_pay as i64))?
+                    .checked_div(dec(10))?);
+                Some((dp2(value.checked_add(kdv)?.checked_sub(t)?), t))
             }
             _ => {
-                let t = dp2(value * r / dec(100));
-                (dp2(value + t), t)
+                let t = dp2(value.checked_mul(r)?.checked_div(dec(100))?);
+                Some((dp2(value.checked_add(t)?), t))
             }
+        })();
+        let (main, tax) = match sonuc {
+            Some(v) => v,
+            None => continue,
         };
+        valid += 1;
+        base_sum += value;
         tax_sum += tax;
         main_sum += main;
         rows.push((format!("{} → {}", line, format_tr(main, 2)), machine(main)));
@@ -994,16 +1039,16 @@ fn batch(g: &Girdi) -> Option<HesapSonucu> {
 fn donem(g: &Girdi) -> Option<HesapSonucu> {
     let satis = amount(&g.birinci)?;
     let alis = amount(&g.ikinci).unwrap_or(Decimal::ZERO);
-    let oran = parse_tr(&g.oran)?;
+    let oran = parse_oran(&g.oran)?;
     if !yuzde_gecerli(oran) {
         return None;
     }
     let devreden = ek(g, 0)
         .or_else(|| parse_tr(&g.tevkifat_kod))
         .unwrap_or(Decimal::ZERO);
-    let hesaplanan = dp2(satis * oran / dec(100));
-    let indirilecek = dp2(alis * oran / dec(100));
-    let net = dp2(hesaplanan - indirilecek - devreden);
+    let hesaplanan = dp2(satis.checked_mul(oran)?.checked_div(dec(100))?);
+    let indirilecek = dp2(alis.checked_mul(oran)?.checked_div(dec(100))?);
+    let net = dp2(hesaplanan.checked_sub(indirilecek)?.checked_sub(devreden)?);
     let odenecek = net >= Decimal::ZERO;
     let main = net.abs();
     Some(out(

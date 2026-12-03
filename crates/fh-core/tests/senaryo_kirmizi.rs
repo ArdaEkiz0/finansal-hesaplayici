@@ -35,10 +35,11 @@ fn kirmizi_oran_alaninda_yuzde_isareti_yuz_kat_sapma() {
     assert_eq!(r.alt, "1200", "KIRMIZI: toplam 1.200,00 olmalı");
 }
 
-/// KIRMIZI: 29 haneli (yapıştırılmış) tutar `parse_tr`'den geçiyor, sonra
-/// `kdv` modunda `a * r` taşıp panic atıyor. CONTRACT: "Bozuk girdi → None
-/// (panic yok)". Aynı sınıf `stopaj`, `tevkifat`, `fiyat`, `donem`, `batch`,
-/// `gecikme` içindeki çarpımlarda da var (checked_* kullanılmıyor).
+/// DÜZELTİLDİ: 29 haneli (yapıştırılmış) tutar `parse_tr`'den geçiyor, sonra
+/// `kdv` modunda eskiden `a * r` taşıp panic atıyordu. CONTRACT: "Bozuk girdi
+/// → None (panic yok)". Aynı sınıf `stopaj`, `tevkifat`, `fiyat`, `donem`,
+/// `batch`, `gecikme` içindeki çarpımlar da `checked_*`'a geçirildi — artık
+/// hepsi taşmada panic atmadan `None` döner.
 #[test]
 fn kirmizi_cok_buyuk_tutar_panik_vermemeli() {
     let g = girdi("79228162514264337593543950335", "", "20");
@@ -47,12 +48,11 @@ fn kirmizi_cok_buyuk_tutar_panik_vermemeli() {
     let sonuc = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| hesapla("kdv", &g)));
     std::panic::set_hook(onceki);
     match sonuc {
-        Ok(deger) => {
-            panic!("KIRMIZI: davranış değişti, bu test gözden geçirilmeli — dönen değer: {deger:?}")
-        }
-        Err(_) => {
-            panic!("KIRMIZI: taşan tutarda panic atıldı, None (ya da kırpılmış sonuç) beklenirdi")
-        }
+        Ok(deger) => assert_eq!(
+            deger, None,
+            "taşan tutar artık panic atmıyor ama None de dönmedi: {deger:?}"
+        ),
+        Err(_) => panic!("taşan tutarda hâlâ panic atılıyor, None beklenirdi"),
     }
 }
 
