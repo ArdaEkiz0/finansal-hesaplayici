@@ -292,7 +292,11 @@ fn zipden_exe_cikar(veri: &[u8]) -> Option<Vec<u8>> {
     let mut bulunan = None;
     for i in 0..arsiv.len() {
         let mut dosya = arsiv.by_index(i).ok()?;
-        let ad = dosya.name();
+        // zip 9: name() artık Result<Cow<str>, ZipError> döner (bozuk/UTF-8
+        // olmayan ad olabilir); çözülemeyen ad da güvensiz sayılıp atlanır.
+        let Ok(ad) = dosya.name() else {
+            continue;
+        };
         if ad.contains('/')
             || ad.contains('\\')
             || ad.contains("..")
