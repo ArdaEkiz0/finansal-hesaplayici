@@ -164,3 +164,37 @@ fn pencere_ayarlari_acilis_varsayilanlari() {
         "küçük ekranlarda taşma olmamalı"
     );
 }
+
+// ---- Çizim arka ucu seçimi (ekran kartısız makineler) ----
+
+#[path = "../src/cizici.rs"]
+mod cizici;
+
+#[test]
+fn cizici_varsayilan_once_wgpu_sonra_glow() {
+    use cizici::{Cizici, deneme_sirasi};
+    assert_eq!(deneme_sirasi(None), vec![Cizici::Wgpu, Cizici::Glow]);
+    assert_eq!(deneme_sirasi(Some("")), vec![Cizici::Wgpu, Cizici::Glow]);
+    assert_eq!(deneme_sirasi(Some("bilinmeyen")), vec![Cizici::Wgpu, Cizici::Glow]);
+    assert!(Cizici::Wgpu.ad().contains("WARP"));
+}
+
+#[test]
+fn cizici_ortam_degiskeni_zorlar() {
+    use cizici::{Cizici, deneme_sirasi};
+    assert_eq!(deneme_sirasi(Some(" GLOW ")), vec![Cizici::Glow]);
+    assert_eq!(deneme_sirasi(Some("opengl")), vec![Cizici::Glow]);
+    assert_eq!(deneme_sirasi(Some("wgpu")), vec![Cizici::Wgpu]);
+    assert_eq!(deneme_sirasi(Some("DX12")), vec![Cizici::Wgpu]);
+}
+
+#[test]
+fn cizici_hata_metni_surum_ve_hatalari_icerir() {
+    let m = cizici::acilamadi_metni(
+        "9.9.9",
+        &[("glow (OpenGL)", "egui_glow requires opengl 2.0+.".to_string())],
+    );
+    assert!(m.contains("9.9.9"));
+    assert!(m.contains("egui_glow requires opengl 2.0+."));
+    assert!(m.contains("ekran kartı sürücüsü"));
+}

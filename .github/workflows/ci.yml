@@ -30,6 +30,21 @@ jobs:
       - name: Release derlemesi
         run: cargo build --release
 
+      # Runner'da ekran karti yok (sanal makine kosulu). Varsayilan sira
+      # wgpu/DX12 -> WARP ile acilmali; glow (eski yol) yalnizca raporlanir.
+      - name: Acilis testi (ekran kartisiz)
+        shell: pwsh
+        run: |
+          ./scripts/acilis_testi.ps1 -Exe target/release/Finansal_Hesaplayici.exe
+          ./scripts/acilis_testi.ps1 -Exe target/release/Finansal_Hesaplayici.exe -Cizici glow -BasarisizOlabilir $true
+
+      - name: Exe'yi sakla (ARM testi ve elle deneme icin)
+        uses: actions/upload-artifact@v4
+        with:
+          name: finansal-hesaplayici-exe
+          path: target/release/Finansal_Hesaplayici.exe
+          retention-days: 14
+
       - name: Surum eslesme kontrolu
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
@@ -100,6 +115,24 @@ jobs:
             dist-rel/*.exe
             dist-rel/update.zip
             dist-rel/update.zip.sha256
+
+  # Arda'nin UTM sanal makinesi gibi: Windows 11 ARM, x64 exe emulasyonla.
+  acilis-arm:
+    needs: build
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: finansal-hesaplayici-exe
+          path: exe
+      - name: Acilis testi (Windows 11 ARM, x64 emulasyon)
+        shell: pwsh
+        run: |
+          ./scripts/acilis_testi.ps1 -Exe exe/Finansal_Hesaplayici.exe
+          ./scripts/acilis_testi.ps1 -Exe exe/Finansal_Hesaplayici.exe -Cizici glow -BasarisizOlabilir $true
 
   release:
     # Implicit publish yok: yalnizca bu is yazma iznine sahip ve gh CLI ile
