@@ -45,6 +45,15 @@ uygulama yeniden başlatılır. Uygulama içi güncelleme **installer çalışt�
 Güncelleme kontrolünü Ayarlar → Hakkında'dan kapatabilirsin; kapalıyken hiç ağ isteği yapılmaz.
 Kayıt Defteri'ndeki "Kaldır / Güvenli Kaldır" kaydı bir güncelleme sürümü geriden izleyebilir (kabul).
 
+## Ekran kartı olmayan bilgisayarlar
+
+Uygulama önce OpenGL ile açılmayı dener. OpenGL 2.0+ yoksa (sürücüsüz/tümleşik eski GPU,
+uzak masaüstü, sanal makine) otomatik olarak wgpu'ya (DirectX 12 / Vulkan) geçer; donanım
+GPU'su hiç yoksa Windows'un yazılımsal çizicisi WARP kullanılır. Çalışan arka uç
+`%APPDATA%/FinansalHesaplayici/render.txt` dosyasına yazılır ve sonraki açılışlarda önce o denenir.
+Elle zorlamak için: `FH_RENDER=glow|wgpu|yazilim`. Hiçbiri açılamazsa sessizce kapanmak yerine
+Türkçe bir hata penceresi gösterilir.
+
 ## Tasarım kuralları
 
 - Para hesabı daima `Decimal`, `ROUND_HALF_UP`; gösterim `1.234.567,89`.
