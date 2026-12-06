@@ -27,7 +27,11 @@ path = "src/main.rs"
 fh-core = { path = "../fh-core" }
 fh-data = { path = "../fh-data" }
 fh-updater = { path = "../fh-updater" }
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
+# İki çizim arka ucu: önce wgpu (Windows'ta DirectX 12; ekran kartı sürücüsü
+# yoksa Windows'un yazılım çizicisi WARP), o açılmazsa glow (OpenGL 2+).
+# Sanal makine, Uzak Masaüstü ve temel sürücülü PC'lerde OpenGL 2 yoktur;
+# yalnız glow ile uygulama hiç açılmıyordu. Seçim main.rs'de.
+eframe = { version = "0.37", default-features = false, features = ["wgpu_no_default_features", "glow", "default_fonts", "clipboard"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 rust_decimal = { workspace = true }
@@ -35,6 +39,17 @@ chrono = { workspace = true }
 dirs = "7"
 rfd = "0.15"
 arboard = "3"
+
+# wgpu'nun yalnız gereken arka uçları (eframe'in varsayılanı Vulkan/GL/WebGPU
+# dahil hepsini derler; exe boşuna büyür). Sürüm egui-wgpu 0.37 ile aynı olmalı.
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles"] }
 
 [build-dependencies]
 # Windows exe'sine ikon + sürüm/şirket bilgisi kaynağı ekler (profesyonel Özellikler).
