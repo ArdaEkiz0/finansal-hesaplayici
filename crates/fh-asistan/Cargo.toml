@@ -1,0 +1,12 @@
+[package]
+name = "fh-asistan"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Claude (Anthropic API) ile hesap asistani: anahtar okuma, istek ve yanit cozumleme"
+
+[dependencies]
+ureq = { workspace = true }
+serde_json = { workspace = true }
+dirs = "7"

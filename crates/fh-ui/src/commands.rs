@@ -23,6 +23,8 @@ pub enum Eylem {
     /// Her zaman üstte tutmayı aç/kapat.
     WidgetÜsteSabitle,
     Yazdir,
+    /// Claude asistan penceresini aç.
+    Asistan,
 }
 
 #[derive(Debug, Clone)]
@@ -156,6 +158,11 @@ pub fn komutlar() -> Vec<Komut> {
             ad: "Yazdır / Özet önizleme".into(),
             kategori: "Veri",
             eylem: Eylem::Yazdir,
+        },
+        Komut {
+            ad: "Claude asistanını aç".into(),
+            kategori: "Paneller",
+            eylem: Eylem::Asistan,
         },
     ];
     v

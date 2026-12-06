@@ -5,3 +5,8 @@ node_modules/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
+
+# Yerel Claude API anahtari asla depoya girmez
+.env
+.env.*
+anthropic_api_key.txt
