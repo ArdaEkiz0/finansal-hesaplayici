@@ -27,6 +27,7 @@ path = "src/main.rs"
 fh-core = { path = "../fh-core" }
 fh-data = { path = "../fh-data" }
 fh-updater = { path = "../fh-updater" }
+fh-asistan = { path = "../fh-asistan" }
 eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "clipboard"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

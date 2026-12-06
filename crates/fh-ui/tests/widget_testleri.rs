@@ -211,7 +211,8 @@ fn komut_paleti_tum_kimlikleri_gecerli() {
             | Eylem::Ayarlar
             | Eylem::Cariler
             | Eylem::Donemler
-            | Eylem::Yazdir => {}
+            | Eylem::Yazdir
+            | Eylem::Asistan => {}
         }
     }
     for c in &l {

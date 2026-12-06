@@ -14,6 +14,7 @@ güncelleme ve tek tık kurulum içerir.
 | `fh-core` | 20 hesaplama modu, `rust_decimal` para matematiği, Türkçe biçim/para yazısı |
 | `fh-data` | Vergi takvimi, dönem arşivi, yedek sanitizasyonu, CSV, e-fatura ayrıştırma |
 | `fh-updater` | GitHub sürüm kontrolü, SHA-256 bütünlük, host allowlist |
+| `fh-asistan` | Claude (Anthropic API) asistanı: anahtar okuma, istek/yanıt çözümleme |
 | `fh-ui` | eframe/egui arayüz, tema, klavye, widget, yazdırma |
 
 Ortak API sözleşmesi: `CONTRACT.md`.
@@ -44,6 +45,25 @@ uygulama yeniden başlatılır. Uygulama içi güncelleme **installer çalışt�
 `unins000.exe` ikilisi konsol penceresi açıyordu. Kurulum exe'si yalnızca site'den ilk kurulum içindir.
 Güncelleme kontrolünü Ayarlar → Hakkında'dan kapatabilirsin; kapalıyken hiç ağ isteği yapılmaz.
 Kayıt Defteri'ndeki "Kaldır / Güvenli Kaldır" kaydı bir güncelleme sürümü geriden izleyebilir (kabul).
+
+## Claude asistanı (isteğe bağlı)
+
+Üst şeritteki **Claude** düğmesi (ya da ⌘K → "Claude asistanını aç") ekrandaki hesapla ilgili
+soru sorabileceğin bir pencere açar. Model: `claude-opus-5-5`. Kendi Anthropic API anahtarın gerekir;
+anahtar koda gömülmez, sırasıyla şuradan okunur:
+
+1. `ANTHROPIC_API_KEY` ortam değişkeni
+2. `%APPDATA%\FinansalHesaplayici\anthropic_api_key.txt` (yalnızca anahtarı içeren tek satır)
+
+Windows'ta kalıcı olarak ayarlamak için (PowerShell), sonra uygulamayı yeniden başlat:
+
+```powershell
+setx ANTHROPIC_API_KEY "sk-ant-..."
+```
+
+Gizlilik: uygulama yine çevrimdışı çalışır. Ağ isteği yalnızca asistan penceresinde **Gönder**'e
+basınca yapılır; o anda soru ve "Ekrandaki hesabı ekle" işaretliyse o modun girdileri ve sonucu
+`api.anthropic.com`'a gider.
 
 ## Tasarım kuralları
 

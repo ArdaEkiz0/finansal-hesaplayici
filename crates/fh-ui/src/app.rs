@@ -80,6 +80,7 @@ pub struct Pencereler {
     pub donemler: bool,
     pub palet: bool,
     pub onizleme: bool,
+    pub asistan: bool,
 }
 
 pub struct FhApp {
@@ -124,6 +125,16 @@ pub struct FhApp {
     pub gecmis_undo: Option<Vec<HistEntry>>,
     /// Bildirimin görünme süresi (sn); Undo bildirimi daha uzun sürer.
     pub toast_sure: u64,
+    /// Claude asistanı: API'ye giden konuşma geçmişi (bloklar değiştirilmeden).
+    pub asistan_mesajlar: Vec<serde_json::Value>,
+    /// Ekranda gösterilen konuşma: (kullanıcı mı, metin).
+    pub asistan_gorunum: Vec<(bool, String)>,
+    pub asistan_girdi: String,
+    /// Soruya ekrandaki hesap özeti eklensin mi?
+    pub asistan_baglam: bool,
+    /// Arka plandaki isteğin sonucu.
+    pub asistan_sonuc: Arc<Mutex<Option<Result<fh_asistan::Yanit, fh_asistan::AsistanHatasi>>>>,
+    pub asistan_bekliyor: bool,
 }
 
 // ---------- küçük çizim yardımcıları ----------
@@ -268,6 +279,12 @@ impl FhApp {
             palet_son_sorgu: String::new(),
             gecmis_undo: None,
             toast_sure: 3,
+            asistan_mesajlar: Vec::new(),
+            asistan_gorunum: Vec::new(),
+            asistan_girdi: String::new(),
+            asistan_baglam: true,
+            asistan_sonuc: Arc::new(Mutex::new(None)),
+            asistan_bekliyor: false,
         };
         for m in MODLAR {
             let g = app.state.inputs.entry(m.id.to_string()).or_default();
@@ -615,6 +632,7 @@ impl FhApp {
                 self.kaydet();
             }
             Eylem::Yazdir => self.yazdir(),
+            Eylem::Asistan => self.p.asistan = true,
         }
     }
 
@@ -794,8 +812,8 @@ impl FhApp {
         // Araç etiketleri, sağ uçtaki pencere kontrollerine yer açmak için
         // ana düzenden daha erken kısalır; düğmeler hiçbir genişlikte kırpılmaz.
         let dar_ust = genis < 1180.0;
-        let (l_k, l_ap, l_am, l_w, l_ay, l_tk, l_cr, l_dn, l_gc) = if dar_ust {
-            ("⌘K", "A+", "A−", "W", "Ayar", "Tak", "Cari", "Dön", "Geç")
+        let (l_k, l_ap, l_am, l_w, l_ay, l_tk, l_cr, l_dn, l_gc, l_cl) = if dar_ust {
+            ("⌘K", "A+", "A−", "W", "Ayar", "Tak", "Cari", "Dön", "Geç", "AI")
         } else {
             (
                 "⌘K",
@@ -807,6 +825,7 @@ impl FhApp {
                 "Cari",
                 "Dönemler",
                 "Geçmiş",
+                "Claude",
             )
         };
 
@@ -877,7 +896,10 @@ impl FhApp {
                         .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                 }
 
-                // Araç düğmeleri ters sırayla: görünür sıra ⌘K A+ A− … Geçmiş.
+                // Araç düğmeleri ters sırayla: görünür sıra ⌘K A+ A− … Geçmiş Claude.
+                if self.arac_dugmesi(ui, l_cl, self.p.asistan, p).clicked() {
+                    self.p.asistan = !self.p.asistan;
+                }
                 if self.arac_dugmesi(ui, l_gc, self.p.gecmis, p).clicked() {
                     self.p.gecmis = !self.p.gecmis;
                 }
@@ -1523,6 +1545,9 @@ impl FhApp {
         }
         if self.p.onizleme {
             self.onizleme_penceresi(ctx);
+        }
+        if self.p.asistan {
+            self.asistan_penceresi(ctx);
         }
         let toast = self.toast.clone();
         if let Some((metin, at)) = toast {
@@ -2238,6 +2263,216 @@ impl FhApp {
         }
     }
 
+    // ---------- Claude asistanı ----------
+
+    /// Ekrandaki modun girdileri ve sonucu: asistana bağlam olarak gider.
+    fn asistan_baglami(&self) -> String {
+        let mut metin = format!("Mod: {}", modes::mod_etiketi(&self.mode));
+        if let Some(g) = self.state.inputs.get(&self.mode) {
+            if let Ok(v) = serde_json::to_value(g) {
+                if let Some(nesne) = v.as_object() {
+                    for (k, d) in nesne {
+                        if k == "hatalar" {
+                            continue;
+                        }
+                        let bos = d.is_null()
+                            || d.as_str().is_some_and(str::is_empty)
+                            || d.as_array().is_some_and(Vec::is_empty)
+                            || d.as_object().is_some_and(serde_json::Map::is_empty);
+                        if !bos {
+                            metin.push_str(&format!("\nGirdi {k}: {d}"));
+                        }
+                    }
+                }
+            }
+        }
+        metin.push_str("\nSonuç:\n");
+        metin.push_str(&self.sonuc_metni());
+        metin
+    }
+
+    fn asistan_gonder(&mut self) {
+        let soru = self.asistan_girdi.trim().to_string();
+        if soru.is_empty() || self.asistan_bekliyor {
+            return;
+        }
+        let Some(anahtar) = fh_asistan::anahtar_bul() else {
+            self.asistan_gorunum
+                .push((false, fh_asistan::AsistanHatasi::AnahtarYok.to_string()));
+            return;
+        };
+        let baglam = self.asistan_baglam.then(|| self.asistan_baglami());
+        self.asistan_mesajlar
+            .push(fh_asistan::kullanici_mesaji(&soru, baglam.as_deref()));
+        self.asistan_gorunum.push((true, soru));
+        self.asistan_girdi.clear();
+        self.asistan_bekliyor = true;
+        if let Ok(mut k) = self.asistan_sonuc.lock() {
+            *k = None;
+        }
+        let mesajlar = self.asistan_mesajlar.clone();
+        let hedef = Arc::clone(&self.asistan_sonuc);
+        std::thread::spawn(move || {
+            let sonuc = fh_asistan::gonder(&anahtar, &mesajlar);
+            if let Ok(mut k) = hedef.lock() {
+                *k = Some(sonuc);
+            }
+        });
+    }
+
+    /// Arka plandaki yanıt geldiyse konuşmaya ekler.
+    fn asistan_sonucunu_al(&mut self, ctx: &Context) {
+        if !self.asistan_bekliyor {
+            return;
+        }
+        let sonuc = self.asistan_sonuc.lock().ok().and_then(|mut k| k.take());
+        match sonuc {
+            None => ctx.request_repaint_after(Duration::from_millis(200)),
+            Some(Ok(y)) => {
+                self.asistan_bekliyor = false;
+                self.asistan_mesajlar.push(y.asistan_mesaji);
+                let mut metin = y.metin;
+                if y.yarim_kaldi {
+                    metin.push_str("\n\n(Yanıt uzunluk sınırında kesildi.)");
+                }
+                self.asistan_gorunum.push((false, metin));
+            }
+            Some(Err(e)) => {
+                self.asistan_bekliyor = false;
+                // Yanıtsız kalan soruyu API geçmişinden çıkar; konuşma
+                // user/assistant sırasını korusun ve tekrar sorulabilsin.
+                self.asistan_mesajlar.pop();
+                self.asistan_gorunum.push((false, format!("Hata: {e}")));
+            }
+        }
+    }
+
+    fn asistan_penceresi(&mut self, ctx: &Context) {
+        let p = theme::palet(theme::koyu_mu(&self.state.settings.theme));
+        let kaynak = fh_asistan::anahtar_kaynagi();
+        let mut open = self.p.asistan;
+        let mut gonder = false;
+        let mut temizle = false;
+        egui::Window::new("Claude asistanı")
+            .open(&mut open)
+            .frame(pencere_cercevesi(p))
+            .default_size((560.0, 520.0))
+            .show(ctx, |ui| {
+                match kaynak {
+                    Some(k) => {
+                        ui.label(
+                            RichText::new(format!(
+                                "Model: {} · anahtar: {k} · Sorular ve (seçiliyse) ekrandaki hesap Anthropic'e gönderilir.",
+                                fh_asistan::MODEL
+                            ))
+                            .size(T_SMALL)
+                            .color(p.soluk),
+                        );
+                    }
+                    None => {
+                        ui.label(
+                            RichText::new("API anahtarı bulunamadı")
+                                .size(T_BODY)
+                                .color(p.uyari)
+                                .strong(),
+                        );
+                        ui.label(
+                            RichText::new(format!(
+                                "{} ortam değişkenini ayarlayın (ya da anahtarı {} dosyasına yazın) ve uygulamayı yeniden başlatın.",
+                                fh_asistan::ORTAM_DEGISKENI,
+                                fh_asistan::anahtar_dosyasi().display()
+                            ))
+                            .size(T_SMALL)
+                            .color(p.ikinci),
+                        );
+                    }
+                }
+                ui.add_space(6.0);
+                hairline(ui, p.kenar);
+                let alt_yukseklik = 96.0;
+                egui::ScrollArea::vertical()
+                    .stick_to_bottom(true)
+                    .auto_shrink([false, false])
+                    .max_height((ui.available_height() - alt_yukseklik).max(80.0))
+                    .show(ui, |ui| {
+                        if self.asistan_gorunum.is_empty() {
+                            ui.add_space(8.0);
+                            ui.label(
+                                RichText::new(
+                                    "Ekrandaki hesapla ilgili soru sorun. Örn: \"Bu KDV nasıl hesaplandı?\"",
+                                )
+                                .size(T_SMALL)
+                                .color(p.soluk),
+                            );
+                        }
+                        for (kullanici, metin) in &self.asistan_gorunum {
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(if *kullanici { "Siz" } else { "Claude" })
+                                    .size(T_SMALL)
+                                    .color(if *kullanici { p.soluk } else { p.birincil })
+                                    .strong(),
+                            );
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(metin.as_str()).size(T_BODY).color(p.metin),
+                                )
+                                .wrap_mode(TextWrapMode::Wrap)
+                                .selectable(true),
+                            );
+                        }
+                        if self.asistan_bekliyor {
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(RichText::new("Claude düşünüyor…").size(T_SMALL).color(p.soluk));
+                            });
+                        }
+                    });
+                ui.add_space(6.0);
+                hairline(ui, p.kenar);
+                ui.add_space(4.0);
+                // Enter, TextEdit'e ulaşmadan tüketilir (yoksa imlecin olduğu
+                // yere satır eklenirdi); Shift+Enter yeni satır olarak kalır.
+                let alan_id = egui::Id::unique("fh-asistan-girdi");
+                if ui.memory(|m| m.has_focus(alan_id))
+                    && ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Enter))
+                {
+                    gonder = true;
+                }
+                ui.add(
+                    egui::TextEdit::multiline(&mut self.asistan_girdi)
+                        .id(alan_id)
+                        .hint_text("Sorunuzu yazın (Enter gönderir, Shift+Enter yeni satır)")
+                        .desired_rows(2)
+                        .desired_width(f32::INFINITY),
+                );
+                ui.horizontal(|ui| {
+                    ui.checkbox(&mut self.asistan_baglam, "Ekrandaki hesabı ekle");
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let etkin = !self.asistan_bekliyor && kaynak.is_some();
+                        if ui.add_enabled(etkin, birincil_dugme("Gönder", p)).clicked() {
+                            gonder = true;
+                        }
+                        if ui
+                            .add_enabled(!self.asistan_bekliyor, ikincil_dugme("Yeni sohbet", p))
+                            .clicked()
+                        {
+                            temizle = true;
+                        }
+                    });
+                });
+            });
+        self.p.asistan = open;
+        if temizle {
+            self.asistan_mesajlar.clear();
+            self.asistan_gorunum.clear();
+        }
+        if gonder {
+            self.asistan_gonder();
+        }
+    }
+
     fn onizleme_penceresi(&mut self, ctx: &Context) {
         let baslik = self.onizleme_baslik.clone();
         let metin = self.onizleme_metin.clone();
@@ -2323,6 +2558,7 @@ impl eframe::App for FhApp {
         self.tema_guncelle(&ctx);
         self.hesapla();
         self.guncelleme_durumunu_kontrol(&ctx);
+        self.asistan_sonucunu_al(&ctx);
         let koyu = theme::koyu_mu(&self.state.settings.theme);
         let p = theme::palet(koyu);
         let genis = ctx.content_rect().width();
