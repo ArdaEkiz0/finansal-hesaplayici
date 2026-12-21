@@ -1,5 +1,5 @@
 //! Statik vergi takvimi — masaüstü offline. Kural: özel duyuru yoksa standart VUK süreleri.
-//! Electron `src/data/takvim.ts` birebir portu (düzeltilmiş 4. çeyrek hatası dahil).
+//! Electron `src/data/takvim.ts` birebir portu (4. dönem dahil; beyan günü 17).
 
 use chrono::{Datelike, NaiveDate};
 
@@ -90,8 +90,8 @@ fn kelimeleri_olustur(y: i32) -> Vec<TakvimKayit> {
             aciklama: format!("{pm_ad} Ba/Bs formu bilgileri"),
         });
 
-        // Geçici vergi: 3 aylık dönem sonu Mart/Haziran/Eylül/Aralık → beyan: 2 ay sonranın 15'i.
-        // pm=0 (Aralık dönemi, m1=1) → Şubat 15: Electron'da düzeltilmiş davranış, aynen korunur.
+        // Geçici vergi: 3 aylık dönem sonu Mart/Haziran/Eylül/Aralık → beyan: 2 ay sonranın 17'si.
+        // pm=0 (Aralık dönemi, m1=1) → 17 Şubat: 4. dönem 7566 sayılı Kanun'la geri geldi (2025 dönemi ve sonrası).
         if pm == 3 || pm == 6 || pm == 9 || pm == 0 {
             let beyan_ay = if m1 + 1 <= 12 { m1 + 1 } else { 1 };
             let beyan_yil = if beyan_ay == 1 { y + 1 } else { y };
@@ -106,7 +106,7 @@ fn kelimeleri_olustur(y: i32) -> Vec<TakvimKayit> {
                 id: format!("gvv-{beyan_yil}-{beyan_ay}"),
                 ad: "Geçici Vergi".to_string(),
                 tip: "gVV".to_string(),
-                tarih: iso(beyan_yil, beyan_ay, 15),
+                tarih: iso(beyan_yil, beyan_ay, 17),
                 donemi: ceyrek_ad,
                 aciklama: "Geçici vergi beyannamesi; vergi beyandan itibaren 7 gün içinde ödenir"
                     .to_string(),
@@ -199,22 +199,22 @@ mod tests {
     }
 
     #[test]
-    fn gecici_vergi_birinci_ceyrek_mayis_15() {
+    fn gecici_vergi_birinci_ceyrek_mayis_17() {
         let all = kelimeleri_olustur(2026);
         let g = all
             .iter()
-            .find(|k| k.tip == "gVV" && k.tarih == "2026-05-15")
+            .find(|k| k.tip == "gVV" && k.tarih == "2026-05-17")
             .unwrap();
         assert_eq!(g.donemi, "1. çeyrek (Ocak–Mart) 2026");
         assert_eq!(g.id, "gvv-2026-5");
     }
 
     #[test]
-    fn gecici_vergi_dortuncu_ceyrek_subat_15_hatasi_korunuyor() {
+    fn gecici_vergi_dortuncu_ceyrek_subat_17() {
         let all = kelimeleri_olustur(2026);
         let g = all
             .iter()
-            .find(|k| k.tip == "gVV" && k.tarih == "2026-02-15")
+            .find(|k| k.tip == "gVV" && k.tarih == "2026-02-17")
             .unwrap();
         assert_eq!(g.donemi, "4. çeyrek (Ekim–Aralık) 2025");
     }
