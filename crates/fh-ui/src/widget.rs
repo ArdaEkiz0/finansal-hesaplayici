@@ -174,6 +174,30 @@ fn logo(ui: &mut Ui, merkez: Pos2, p: Palet) {
     );
 }
 
+/// Widget'ta gösterilen tek satırlık alanlar: modun tüm `Metin` alanları
+/// (görünürlük kuralına uyanlar). Çok satırlı alan (toplu hesap) widget'ta yok.
+fn widget_metin_alanlari(mod_id: &str, girdi: &InputState) -> Vec<&'static modes::FieldDef> {
+    modes::mod_def(mod_id)
+        .map(|def| {
+            def.alanlar
+                .iter()
+                .filter(|f| f.tur == FieldKind::Metin && modes::alan_gorunur(mod_id, f.alan, girdi))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Türkçe büyük harf (i → İ, ı → I) — kompakt kart başlığı için.
+fn turkce_buyuk(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'i' => "İ".to_string(),
+            'ı' => "I".to_string(),
+            c => c.to_uppercase().collect(),
+        })
+        .collect()
+}
+
 fn sonuc_metni(mod_id: &str, r: &HesapSonucu, st: &Settings) -> String {
     let ana = para_bicimi(
         &r.ana,
@@ -319,7 +343,8 @@ impl FhApp {
                 // 220px viewport'ta kalan ~26px logo + sürükleme içindir.
                 // Pencere daraltıldığında sürükleme alanı 0'a kısılır; düğmelerin
                 // üstüne binmez.
-                let dugme_yeri = if kompakt { 182.0 } else { 214.0 };
+                // Her iki görünümde de 4 ikon düğmesi (kapat, üstte, sadeleştir, W).
+                let dugme_yeri = 182.0;
                 let bosluk = toplam_genislik - dugme_yeri;
                 let surukle_genislik = bosluk.max(0.0);
                 let surukle_rect =
@@ -334,7 +359,9 @@ impl FhApp {
                     p,
                 );
                 if !kompakt {
-                    ui.painter().text(
+                    // Mod adı sürükleme alanına kırpılır; uzun adlar düğmelerin
+                    // altına taşmaz.
+                    ui.painter().with_clip_rect(surukle_rect).text(
                         Pos2::new(surukle_rect.min.x + 30.0, surukle_rect.center().y),
                         Align2::LEFT_CENTER,
                         modes::mod_etiketi(&mod_id),
@@ -459,26 +486,18 @@ impl FhApp {
                     }
                     // Ana pencereyi küçült; widget viewport'u görünür kalır.
                     // Komut ana ctx'e gönderilir (widget ctx'i değil).
-                    // Kompakt başlıkta geniş metin düğmesi yerine küçük "W" ikonu:
+                    // Geniş metin düğmesi yerine her iki görünümde küçük "W" ikonu:
                     // mod adıyla çakışmaz, pencereyi büyütmez.
-                    if kompakt {
-                        if ikon_dugme(ui, "W", "Ana pencereyi küçült", p, koyu, false, false) {
-                            main_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                        }
-                    } else {
-                        let b = egui::Button::new(
-                            RichText::new("Sadece widget")
-                                .size(10.0)
-                                .color(p.ikinci)
-                                .strong(),
-                        )
-                        .fill(p.yuksek)
-                        .stroke(theme::widget_kenar(koyu))
-                        .corner_radius(CornerRadius::same(5))
-                        .min_size(Vec2::new(70.0, 22.0));
-                        if ui.add(b).clicked() {
-                            main_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
-                        }
+                    if ikon_dugme(
+                        ui,
+                        "W",
+                        "Sadece widget: ana pencereyi küçült",
+                        p,
+                        koyu,
+                        false,
+                        false,
+                    ) {
+                        main_ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                     }
                 });
             });
@@ -521,10 +540,12 @@ impl FhApp {
                                     .show(ui, |ui| {
                                         ui.vertical(|ui| {
                                             ui.label(
-                                                RichText::new("AN TUTAR")
-                                                    .size(10.0)
-                                                    .color(p.aksan)
-                                                    .strong(),
+                                                RichText::new(turkce_buyuk(modes::mod_etiketi(
+                                                    &mod_id,
+                                                )))
+                                                .size(10.0)
+                                                .color(p.aksan)
+                                                .strong(),
                                             );
                                             let v = sonuc
                                                 .as_ref()
@@ -547,6 +568,28 @@ impl FhApp {
                                                 )
                                                 .wrap_mode(TextWrapMode::Truncate),
                                             );
+                                            if let Some(alt) = sonuc
+                                                .as_ref()
+                                                .filter(|r| !r.alt.is_empty())
+                                                .map(|r| {
+                                                    para_bicimi(
+                                                        &r.alt,
+                                                        st.precision,
+                                                        &st.currency_symbol,
+                                                        st.show_currency_symbol,
+                                                    )
+                                                })
+                                            {
+                                                ui.add(
+                                                    egui::Label::new(
+                                                        RichText::new(format!("Diğer: {alt}"))
+                                                            .size(11.0)
+                                                            .color(p.ikinci)
+                                                            .monospace(),
+                                                    )
+                                                    .wrap_mode(TextWrapMode::Truncate),
+                                                );
+                                            }
                                         });
                                     });
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -612,14 +655,9 @@ impl FhApp {
                             });
                             ui.add_space(6.0);
 
-                            // ---- modun alan tanımlarından 1-2 giriş + gerekiyorsa seçim ----
+                            // ---- modun tüm tek satırlık alanları + seçimleri ----
                             if let Some(def) = modes::mod_def(&mod_id) {
-                                let metin_alanlari: Vec<_> = def
-                                    .alanlar
-                                    .iter()
-                                    .filter(|f| f.tur == FieldKind::Metin)
-                                    .take(2)
-                                    .collect();
+                                let metin_alanlari = widget_metin_alanlari(&mod_id, &girdi);
                                 for (idx, f) in metin_alanlari.iter().enumerate() {
                                     ui.label(
                                         RichText::new(f.etiket).size(11.0).color(p.ikinci).strong(),
@@ -661,14 +699,10 @@ impl FhApp {
                                 {
                                     kopyala = true;
                                 }
-                                for f in def
-                                    .alanlar
-                                    .iter()
-                                    .filter(|f| {
-                                        matches!(f.tur, FieldKind::Secim | FieldKind::PaySecim)
-                                    })
-                                    .take(1)
-                                {
+                                for f in def.alanlar.iter().filter(|f| {
+                                    matches!(f.tur, FieldKind::Secim | FieldKind::PaySecim)
+                                        && modes::alan_gorunur(&mod_id, f.alan, &girdi)
+                                }) {
                                     let secili = self
                                         .state
                                         .inputs
@@ -695,7 +729,7 @@ impl FhApp {
                                             f.alan
                                         ))
                                         .selected_text(etiket)
-                                        .width(118.0)
+                                        .width(ui.available_width().max(118.0))
                                         .show_ui(
                                             ui,
                                             |ui| {
@@ -717,41 +751,7 @@ impl FhApp {
                                 }
                             }
 
-                            // ---- sayısal tuş takımı: aktif metin alanına yazar ----
                             ui.add_space(4.0);
-                            ui.label(
-                                RichText::new("TUŞ TAKIMI")
-                                    .size(10.0)
-                                    .color(p.aksan)
-                                    .strong(),
-                            );
-                            let tus_toplam = ui.available_width();
-                            let tus_g3 = (tus_toplam - 12.0) / 3.0;
-                            let tus_g4 = (tus_toplam - 18.0) / 4.0;
-                            let satirlar: [&[&str]; 4] = [
-                                &["7", "8", "9"],
-                                &["4", "5", "6"],
-                                &["1", "2", "3"],
-                                &["0", ",", "⌫", "C"],
-                            ];
-                            for satir in satirlar {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    let genis = if satir.len() == 4 { tus_g4 } else { tus_g3 };
-                                    for tus in satir {
-                                        if tus_dugme(ui, tus, p, koyu, genis) {
-                                            tus_eylemleri.push(match *tus {
-                                                "⌫" => TusEylemi::Sil,
-                                                "C" => TusEylemi::Temizle,
-                                                c => TusEylemi::Karakter(
-                                                    c.chars().next().unwrap_or('0'),
-                                                ),
-                                            });
-                                        }
-                                    }
-                                });
-                            }
-                            ui.add_space(5.0);
                             hairline(ui, p.kenar);
 
                             // ---- canlı sonuç ----
@@ -876,6 +876,45 @@ impl FhApp {
                                 }
                             });
 
+                            // ---- sayısal tuş takımı (açılır): aktif metin alanına yazar ----
+                            ui.add_space(4.0);
+                            egui::CollapsingHeader::new(
+                                RichText::new("TUŞ TAKIMI")
+                                    .size(10.0)
+                                    .color(p.aksan)
+                                    .strong(),
+                            )
+                            .id_salt("widget-tus-takimi")
+                            .default_open(false)
+                            .show(ui, |ui| {
+                                let tus_toplam = ui.available_width();
+                                let tus_g3 = (tus_toplam - 12.0) / 3.0;
+                                let tus_g4 = (tus_toplam - 18.0) / 4.0;
+                                let satirlar: [&[&str]; 4] = [
+                                    &["7", "8", "9"],
+                                    &["4", "5", "6"],
+                                    &["1", "2", "3"],
+                                    &["0", ",", "⌫", "C"],
+                                ];
+                                for satir in satirlar {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        let genis = if satir.len() == 4 { tus_g4 } else { tus_g3 };
+                                        for tus in satir {
+                                            if tus_dugme(ui, tus, p, koyu, genis) {
+                                                tus_eylemleri.push(match *tus {
+                                                    "⌫" => TusEylemi::Sil,
+                                                    "C" => TusEylemi::Temizle,
+                                                    c => TusEylemi::Karakter(
+                                                        c.chars().next().unwrap_or('0'),
+                                                    ),
+                                                });
+                                            }
+                                        }
+                                    });
+                                }
+                            });
+
                             // ---- son 3 geçmiş kaydı ----
                             if !gecmis.is_empty() {
                                 ui.add_space(6.0);
@@ -931,13 +970,8 @@ impl FhApp {
         // Tuş takımı basışlarını aktif metin alanına uygula. Alan sırası
         // çizimdeki `metin_alanlari` ile aynı; mod değişirse indeks sınırlanır.
         if !tus_eylemleri.is_empty() {
-            if let Some(def) = modes::mod_def(&mod_id) {
-                let metin_alanlari: Vec<_> = def
-                    .alanlar
-                    .iter()
-                    .filter(|f| f.tur == FieldKind::Metin)
-                    .take(2)
-                    .collect();
+            {
+                let metin_alanlari = widget_metin_alanlari(&mod_id, &girdi);
                 if !metin_alanlari.is_empty() {
                     let idx = self.widget_alan.min(metin_alanlari.len() - 1);
                     let alan = metin_alanlari[idx].alan;

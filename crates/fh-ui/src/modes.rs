@@ -737,12 +737,31 @@ pub fn alan_gorunur(mod_id: &str, alan: Alan, inp: &InputState) -> bool {
     !(mod_id == "batch" && alan == Alan::TevkifatPay && inp.secim != "tevkifat")
 }
 
+/// Oran alanının ipucu düz bir sayıysa ("20") o sayı. Alan boşken ipucu gri
+/// bir değer gibi göründüğü için, kullanıcının gördüğü oranla hesaplanır.
+pub fn varsayilan_oran(mod_id: &str) -> Option<&'static str> {
+    mod_def(mod_id)?
+        .alanlar
+        .iter()
+        .find(|f| f.alan == Alan::Oran)
+        .map(|f| f.ipucu)
+        .filter(|ip| fh_core::parse_tr(ip).is_some())
+}
+
+fn oran_veya_varsayilan(mod_id: &str, oran: &str) -> String {
+    if oran.trim().is_empty() {
+        varsayilan_oran(mod_id).unwrap_or("").to_string()
+    } else {
+        oran.to_string()
+    }
+}
+
 /// UI alanlarından `fh_core::Girdi` üretir — formül yok, yalnızca eşleme.
 pub fn build_girdi(mod_id: &str, inp: &InputState) -> Girdi {
     let mut g = Girdi {
         birinci: inp.birinci.clone(),
         ikinci: inp.ikinci.clone(),
-        oran: inp.oran.clone(),
+        oran: oran_veya_varsayilan(mod_id, &inp.oran),
         tevkifat_pay: tamsayi(&inp.tevkifat_pay),
         tevkifat_kod: inp.tevkifat_kod.clone(),
         yil: tamsayi(&inp.yil),
@@ -818,7 +837,7 @@ pub fn donem_girdileri(e: &InputState) -> (String, String, String, String) {
     (
         coz(&e.birinci),
         coz(&e.ikinci),
-        coz(&e.oran),
+        coz(&oran_veya_varsayilan("donem", &e.oran)),
         coz(&e.ek1),
     )
 }
@@ -985,6 +1004,21 @@ mod tests {
     fn hesapla_ui(mod_id: &str, i: &InputState) -> fh_core::HesapSonucu {
         fh_core::hesapla(mod_id, &build_girdi(mod_id, i))
             .unwrap_or_else(|| panic!("{mod_id} UI→core None döndü: {i:?}"))
+    }
+
+    #[test]
+    fn bos_oran_ipucundaki_sayiyla_hesaplanir() {
+        // KDV oranı alanı boşken "20" ipucu görünür; hesap da 20 ile yapılmalı.
+        let r = hesapla_ui("kdv", &ui("kdv", "1000", "", ""));
+        assert_eq!((r.ana.as_str(), r.alt.as_str()), ("200", "1200"));
+        assert_eq!(varsayilan_oran("kdv"), Some("20"));
+        assert_eq!(varsayilan_oran("tevkifat"), Some("20"));
+        // İpucu sayı değilse ("Örn. 15") varsayılan yok; alan zorunlu kalır.
+        assert_eq!(varsayilan_oran("netBrut"), None);
+        assert_eq!(varsayilan_oran("gecikme"), None);
+        // Kullanıcının yazdığı oran önceliklidir.
+        let r = hesapla_ui("kdv", &ui("kdv", "1000", "", "10"));
+        assert_eq!(r.ana, "100");
     }
 
     #[test]
