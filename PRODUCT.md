@@ -24,7 +24,7 @@ Windows 10/11, kullanıcı bazlı kurulum (`%LOCALAPPDATA%\Programs`), veri `%AP
 
 ## Capabilities and Constraints
 
-20 mod (kesin liste: `fh-ui/src/modes.rs::MODLAR`); geçmiş; dönem arşivi + yıllık özet; cari kartlar; vergi takvimi; e-fatura CSV içe aktarma; yedek al/yükle; CSV dışa aktarma; koyu/açık/sistem tema; yazı ölçeği; Ctrl+K paleti; daima üstte ayrı OS penceresi widget; SHA-256 doğrulamalı tek tık güncelleyici. Tüm para matematiği `fh-core`, tüm veri kuralları `fh-data` üzerinden; arayüzde formül yok. egui 0.37 — döndürülmüş galley API'si yok. (Kod: CONTRACT.md, modül listeleri.)
+21 mod (kesin liste: `fh-ui/src/modes.rs::MODLAR`); geçmiş; dönem arşivi + yıllık özet; cari kartlar; vergi takvimi; e-fatura CSV içe aktarma; yedek al/yükle; CSV dışa aktarma; koyu/açık/sistem tema; yazı ölçeği; Ctrl+K paleti; daima üstte ayrı OS penceresi widget; SHA-256 doğrulamalı tek tık güncelleyici. Tüm para matematiği `fh-core`, tüm veri kuralları `fh-data` üzerinden; arayüzde formül yok. egui 0.37 — döndürülmüş galley API'si yok. (Kod: CONTRACT.md, modül listeleri.)
 
 ## Brand Commitments
 

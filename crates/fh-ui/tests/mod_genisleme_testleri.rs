@@ -1,4 +1,4 @@
-//! v5.6 mod genişletmesi için saf testler: 20 mod, kimlik benzersizliği,
+//! v5.6 mod genişletmesi için saf testler: 21 mod, kimlik benzersizliği,
 //! yeni modların grup/alan eşlemesi, kaydırma sınırı sabiti ve widget listesi.
 //! GUI açılmaz; kaynak modülleri `#[path]` ile dahil edilir.
 
@@ -14,11 +14,11 @@ use modes::{MODLAR, MOD_NAV_MIN_HEIGHT, mod_def};
 
 #[test]
 fn modlar_20_tanlidir() {
-    assert_eq!(MODLAR.len(), 20);
+    assert_eq!(MODLAR.len(), 21);
     for id in [
         "kdv", "stopaj", "tevkifat", "fiyat", "kdvCompare", "margin", "markup",
         "discount", "percent", "compound", "gecikme", "amortisman", "doviz", "batch", "donem",
-        "damga", "emlak", "kredi", "basitFaiz", "netBrut",
+        "damga", "emlak", "kredi", "basitFaiz", "netBrut", "bordro",
     ] {
         assert!(mod_def(id).is_some(), "{id} modu tanımlı olmalı");
     }
@@ -103,13 +103,13 @@ fn gruplar_yeni_gruplari_icerir() {
 }
 
 #[test]
-fn widget_mod_listesi_tum_20_modu_icerir() {
+fn widget_mod_listesi_tum_21_modu_icerir() {
     // Widget seçicisi MODLAR'ı doğrudan iterasyonla kullanır; özel liste yok.
-    // Bu yüzden 20 modun tamamı etiketli ve seçilebilir olmalı.
+    // Bu yüzden 21 modun tamamı etiketli ve seçilebilir olmalı.
     let ids: Vec<_> = MODLAR.iter().map(|m| m.id).collect();
-    assert_eq!(ids.len(), 20);
+    assert_eq!(ids.len(), 21);
     for id in [
-        "damga", "emlak", "kredi", "basitFaiz", "netBrut",
+        "damga", "emlak", "kredi", "basitFaiz", "netBrut", "bordro",
     ] {
         assert!(ids.contains(&id), "widget listesinde {id} eksik");
         assert!(!modes::mod_etiketi(id).is_empty());
@@ -118,7 +118,7 @@ fn widget_mod_listesi_tum_20_modu_icerir() {
 }
 
 #[test]
-fn komut_paleti_20_modu_kapsar() {
+fn komut_paleti_21_modu_kapsar() {
     let l = commands::komutlar();
     let mod_komutlari: Vec<_> = l
         .iter()
@@ -127,7 +127,7 @@ fn komut_paleti_20_modu_kapsar() {
             _ => None,
         })
         .collect();
-    assert_eq!(mod_komutlari.len(), 20);
+    assert_eq!(mod_komutlari.len(), 21);
     for m in MODLAR {
         assert!(
             mod_komutlari.contains(&m.id),

@@ -62,6 +62,7 @@ pub fn komutlar() -> Vec<Komut> {
         k("kredi", "Kredi taksiti"),
         k("basitFaiz", "Basit faiz"),
         k("netBrut", "Net → brüt"),
+        k("bordro", "Maaş bordrosu"),
         Komut {
             ad: "Koyu temaya geç".into(),
             kategori: "Görünüm",
@@ -252,14 +253,14 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(mod_komutlari.len(), 20);
+        assert_eq!(mod_komutlari.len(), 21);
         for id in mod_komutlari {
             assert!(mod_def(id).is_some(), "komut geçersiz mod id'si: {id}");
         }
     }
 
     #[test]
-    fn yirmi_modun_hepsinin_komutu_var() {
+    fn tum_modlarin_komutu_var() {
         use crate::modes::MODLAR;
         let l = komutlar();
         for m in MODLAR {
