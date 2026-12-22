@@ -34,6 +34,10 @@ pub struct TakvimKayit { pub id:String, pub ad:String, pub tip:String,
     pub tarih:String, pub donemi:String, pub aciklama:String }
 pub fn takvim_listesi(bugun: chrono::NaiveDate) -> Vec<TakvimKayit>;
 pub fn gun_kaldi(tarih: &str, bugun: chrono::NaiveDate) -> i32;
+// VUK md. 18: hafta sonu / resmi tatil / dini bayram → ilk iş günü. takvim_listesi
+// tarihleri bu kaydırmayla verir; kaydıysa aciklama'da asıl son gün yazar.
+pub fn tatil_mi(t: chrono::NaiveDate) -> bool;
+pub fn ilk_is_gunu(t: chrono::NaiveDate) -> chrono::NaiveDate;
 
 pub struct DonemRecord { pub id:String, pub year:i32, pub month:i32, pub satis:String,
     pub alis:String, pub devreden_giris:String, pub hesaplanan:String,
