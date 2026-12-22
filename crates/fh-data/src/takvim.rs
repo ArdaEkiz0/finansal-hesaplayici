@@ -3,8 +3,11 @@
 //!
 //! VUK md. 18: sürenin son günü tatile rastlarsa süre, tatili takip eden ilk iş gününün
 //! mesai bitiminde biter. Cumartesi, Pazar, ulusal bayramlar ve dini bayram günleri tatil
-//! sayılır; son günü bunlara denk gelen kayıt ilk iş gününe kaydırılır. Arife (yarım gün)
-//! iş günü kabul edilir.
+//! sayılır; son günü bunlara denk gelen kayıt ilk iş gününe kaydırılır.
+//!
+//! Arife (yarım gün): süre kaymaz; VUK md. 18/3 gereği son günün tatil saatinde, yani
+//! arifede saat 13.00'te biter. GİB'in ayrıca sirkülerle verdiği süre uzatmaları
+//! (ör. VUK-199, Mayıs 2026) statik takvimde yer almaz.
 
 use chrono::{Datelike, Duration, NaiveDate, Weekday};
 
@@ -61,7 +64,7 @@ const SABIT_TATILLER: [(u32, u32); 7] = [
 /// Dini bayramların ilk günü ve süresi (arife hariç), Diyanet takvimine göre.
 /// (yıl, ay, gün, gün sayısı). Yeni yıllar Diyanet takvimi açıklandıkça eklenmeli;
 /// tabloda olmayan yıllarda yalnızca hafta sonu ve sabit tatiller dikkate alınır.
-const DINI_BAYRAMLAR: [(i32, u32, u32, i64); 8] = [
+const DINI_BAYRAMLAR: [(i32, u32, u32, i64); 12] = [
     (2024, 4, 10, 3), // Ramazan Bayramı
     (2024, 6, 16, 4), // Kurban Bayramı
     (2025, 3, 30, 3),
@@ -70,7 +73,24 @@ const DINI_BAYRAMLAR: [(i32, u32, u32, i64); 8] = [
     (2026, 5, 27, 4),
     (2027, 3, 9, 3),
     (2027, 5, 16, 4),
+    (2028, 2, 26, 3),
+    (2028, 5, 5, 4),
+    (2029, 2, 14, 3),
+    (2029, 4, 24, 4),
 ];
+
+/// O yılın dini bayram tarihleri tabloda var mı? Yoksa takvim yalnızca hafta sonu ve
+/// sabit tatilleri dikkate alır; arayüz bunu kullanıcıya uyarı olarak gösterir.
+pub fn bayram_tarihleri_var(yil: i32) -> bool {
+    DINI_BAYRAMLAR.iter().any(|&(y, ..)| y == yil)
+}
+
+/// Dini bayram arifesi mi (yarım gün tatil, 13.00'ten sonra)?
+pub fn arife_mi(t: NaiveDate) -> bool {
+    DINI_BAYRAMLAR.iter().any(|&(y, m, g, _)| {
+        NaiveDate::from_ymd_opt(y, m, g).is_some_and(|ilk| t + Duration::days(1) == ilk)
+    })
+}
 
 /// Hafta sonu, sabit resmi tatil ya da dini bayram günü mü?
 pub fn tatil_mi(t: NaiveDate) -> bool {
@@ -115,6 +135,11 @@ fn kayit(
             yasal.day(),
             AY_UZUN[yasal.month0() as usize]
         )
+    } else {
+        aciklama
+    };
+    let aciklama = if arife_mi(son) {
+        format!("{aciklama} (arife: süre saat 13.00'te biter)")
     } else {
         aciklama
     };
@@ -259,11 +284,35 @@ mod tests {
     }
 
     #[test]
-    fn arife_is_gunu_sayilir() {
-        // 26 Mayıs 2026 Kurban arifesi (Salı): muhtasar süresi kaymaz.
+    fn arifede_sure_kaymaz_saat_13te_biter() {
+        // 26 Mayıs 2026 Kurban arifesi (Salı): muhtasar süresi kaymaz, 13.00'te biter.
         let all = kelimeleri_olustur(2026);
         let k = all.iter().find(|k| k.id == "mpd-2026-5").unwrap();
         assert_eq!(k.tarih, "2026-05-26");
+        assert!(k.aciklama.contains("arife: süre saat 13.00'te biter"));
+        assert!(arife_mi(d("2026-05-26")));
+        assert!(arife_mi(d("2027-03-08")));
+        assert!(!arife_mi(d("2026-05-25")));
+        // Arife olmayan sıradan bir son gün not almaz.
+        let m = all.iter().find(|k| k.id == "mpd-2026-3").unwrap();
+        assert!(!m.aciklama.contains("arife"));
+    }
+
+    #[test]
+    fn bayram_tablosu_2024_2029() {
+        for y in 2024..=2029 {
+            assert!(bayram_tarihleri_var(y), "{y}");
+        }
+        assert!(!bayram_tarihleri_var(2030));
+        assert!(tatil_mi(d("2028-05-08"))); // Kurban 4. gün (Pazartesi)
+        assert!(tatil_mi(d("2029-02-14"))); // Ramazan 1. gün (Çarşamba)
+        assert!(!tatil_mi(d("2029-02-13"))); // arife
+        // 26 Nisan 2029 Kurban 3. günü → 30 Nisan Pazartesi.
+        let all = kelimeleri_olustur(2029);
+        assert_eq!(
+            all.iter().find(|k| k.id == "mpd-2029-4").unwrap().tarih,
+            "2029-04-30"
+        );
     }
 
     #[test]

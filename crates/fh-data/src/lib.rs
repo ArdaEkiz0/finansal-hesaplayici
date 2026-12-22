@@ -16,5 +16,7 @@ pub use donem::{
     yillara_gir,
 };
 pub use efatura::efatura_matrahlar;
-pub use takvim::{TakvimKayit, gun_kaldi, ilk_is_gunu, takvim_listesi, tatil_mi};
+pub use takvim::{
+    TakvimKayit, arife_mi, bayram_tarihleri_var, gun_kaldi, ilk_is_gunu, takvim_listesi, tatil_mi,
+};
 pub use yedek::{TemizYedek, YedekAyarlari, YedekParca, temizle_yedek, yedek_olustur};

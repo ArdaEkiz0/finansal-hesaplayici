@@ -38,6 +38,8 @@ pub fn gun_kaldi(tarih: &str, bugun: chrono::NaiveDate) -> i32;
 // tarihleri bu kaydırmayla verir; kaydıysa aciklama'da asıl son gün yazar.
 pub fn tatil_mi(t: chrono::NaiveDate) -> bool;
 pub fn ilk_is_gunu(t: chrono::NaiveDate) -> chrono::NaiveDate;
+pub fn arife_mi(t: chrono::NaiveDate) -> bool; // kaymaz, 13.00'te biter (VUK 18/3)
+pub fn bayram_tarihleri_var(yil: i32) -> bool; // false → arayüz uyarı gösterir
 
 pub struct DonemRecord { pub id:String, pub year:i32, pub month:i32, pub satis:String,
     pub alis:String, pub devreden_giris:String, pub hesaplanan:String,
