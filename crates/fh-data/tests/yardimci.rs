@@ -308,13 +308,14 @@ fn y10_cari_filtresi_donemleri_ayirir() {
 
 #[test]
 fn y11_gecici_vergi_dortuncu_ceyrek_subat_17() {
-    for yil in [2024, 2025, 2026, 2027] {
+    // 17 Şubat 2024 Cumartesi → 19 Şubat Pazartesi (VUK md. 18).
+    for (yil, gun) in [(2024, 19), (2025, 17), (2026, 17), (2027, 17)] {
         let bugun = NaiveDate::from_ymd_opt(yil, 1, 1).unwrap();
         let liste = takvim_listesi(bugun);
         let gvv = liste
             .iter()
-            .find(|k| k.tip == "gVV" && k.tarih == format!("{yil}-02-17"))
-            .unwrap_or_else(|| panic!("{yil} 17 Şubat geçici vergi kaydı yok"));
+            .find(|k| k.tip == "gVV" && k.tarih == format!("{yil}-02-{gun}"))
+            .unwrap_or_else(|| panic!("{yil} Şubat geçici vergi kaydı yok"));
         assert_eq!(gvv.donemi, format!("4. çeyrek (Ekim–Aralık) {}", yil - 1));
         assert_eq!(gvv.id, format!("gvv-{yil}-2"));
     }
@@ -325,7 +326,7 @@ fn y12_gecici_vergi_diger_ceyrekler() {
     let bugun = NaiveDate::from_ymd_opt(2026, 1, 1).unwrap();
     let liste = takvim_listesi(bugun);
     for (tarih, donem) in [
-        ("2026-05-17", "1. çeyrek (Ocak–Mart) 2026"),
+        ("2026-05-18", "1. çeyrek (Ocak–Mart) 2026"), // 17 Mayıs Pazar
         ("2026-08-17", "2. çeyrek (Nisan–Haziran) 2026"),
         ("2026-11-17", "3. çeyrek (Temmuz–Eylül) 2026"),
     ] {

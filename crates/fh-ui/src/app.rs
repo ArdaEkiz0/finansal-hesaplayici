@@ -20,8 +20,8 @@ use eframe::egui::{
 };
 use fh_core::HesapSonucu;
 use fh_data::{
-    DonemRecord, compute_donem_net, csv_metin, efatura_matrahlar, gun_kaldi, takvim_listesi,
-    yillara_gir,
+    DonemRecord, bayram_tarihleri_var, compute_donem_net, csv_metin, efatura_matrahlar, gun_kaldi,
+    takvim_listesi, yillara_gir,
 };
 
 use crate::commands::{self, Eylem, Komut};
@@ -1943,10 +1943,32 @@ impl FhApp {
             .default_size((540.0, 460.0))
             .show(ctx, |ui| {
                 ui.label(
-                    RichText::new("Yaklaşan beyan ve ödeme tarihleri (statik VUK takvimi)")
-                        .size(T_SMALL)
-                        .color(p.soluk),
+                    RichText::new(
+                        "Yaklaşan beyan ve ödeme tarihleri (statik VUK takvimi). Tatile denk \
+                         gelen son günler ilk iş gününe kaydırılır; GİB'in sirkülerle verdiği \
+                         süre uzatmaları dahil değildir.",
+                    )
+                    .size(T_SMALL)
+                    .color(p.soluk),
                 );
+                let eksik: Vec<String> = [bugun.year(), bugun.year() + 1]
+                    .into_iter()
+                    .filter(|y| !bayram_tarihleri_var(*y))
+                    .map(|y| y.to_string())
+                    .collect();
+                if !eksik.is_empty() {
+                    ui.label(
+                        RichText::new(format!(
+                            "Uyarı: {} için dini bayram tarihleri uygulamada yok. Bu yılda \
+                             bayrama denk gelen son günler kaydırılmadı; uygulamayı \
+                             güncelleyin veya tarihleri kontrol edin.",
+                            eksik.join(" ve ")
+                        ))
+                        .size(T_SMALL)
+                        .color(p.uyari)
+                        .strong(),
+                    );
+                }
                 ui.add_space(6.0);
                 hairline(ui, p.kenar);
                 egui::ScrollArea::vertical().show(ui, |ui| {
