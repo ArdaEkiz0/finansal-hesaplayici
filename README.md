@@ -3,7 +3,7 @@
 ![Finansal Hesaplayıcı logosu](build/logo.png)
 
 Türk mali hesaplamaları için sıfırdan Rust ile yazılmış, çevrimdışı çalışan masaüstü uygulaması.
-20 hesaplama modu, dönem arşivi, cari kartlar, vergi takvimi, e-fatura CSV içe aktarma, güvenli yedek
+21 hesaplama modu, dönem arşivi, cari kartlar, vergi takvimi, e-fatura CSV içe aktarma, güvenli yedek
 al/yükle, tema ve yazı ölçeği, komut paleti, daima üstteki widget, SHA-256 doğrulamalı tek tık
 güncelleme ve tek tık kurulum içerir.
 
@@ -11,7 +11,7 @@ güncelleme ve tek tık kurulum içerir.
 
 | Crate | İş |
 |---|---|
-| `fh-core` | 20 hesaplama modu, `rust_decimal` para matematiği, Türkçe biçim/para yazısı |
+| `fh-core` | 21 hesaplama modu, `rust_decimal` para matematiği, Türkçe biçim/para yazısı |
 | `fh-data` | Vergi takvimi, dönem arşivi, yedek sanitizasyonu, CSV, e-fatura ayrıştırma |
 | `fh-updater` | GitHub sürüm kontrolü, SHA-256 bütünlük, host allowlist |
 | `fh-ui` | eframe/egui arayüz, tema, klavye, widget, yazdırma |

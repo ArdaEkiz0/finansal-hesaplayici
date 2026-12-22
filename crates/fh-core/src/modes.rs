@@ -1,4 +1,4 @@
-//! 20 modun formülleri. Tüm para matematiği `Decimal`, yuvarlama HALF_UP.
+//! 21 modun formülleri. Tüm para matematiği `Decimal`, yuvarlama HALF_UP.
 //!
 //! Girdi eşlemesi (bkz. CONTRACT.md):
 //! - damga: birinci=matrah, oran=binde (‰) → matrah*oran/1000
@@ -20,6 +20,9 @@
 //! - doviz: birinci=tutar, ikinci=kur, ek[0]/tevkifat_kod=yön (toTL|fromTL)
 //! - batch: ek=satırlar, tevkifat_kod=alt mod, oran=varsayılan oran
 //! - donem: birinci=satış, ikinci=aliş, oran=KDV %, ek[0]=devreden
+//! - bordro: birinci=ücret, tevkifat_kod="net"→netten brüte (yoksa brütten nete),
+//!   yil=2026|2027 (diğer → 2027), ay=1..12 (0 → 1), ek[0]=önceki aylar kümülatif GV matrahı
+//!   (boşsa aynı ücretin önceki aylarda da ödendiği varsayılır)
 
 use crate::format::{dp2, dp4, format_tr, machine, parse_tr};
 use crate::{Girdi, HesapSonucu};
@@ -176,6 +179,7 @@ pub(super) fn run(mod_: &str, g: &Girdi) -> Option<HesapSonucu> {
         "kredi" => kredi(g),
         "basitfaiz" => basit_faiz(g),
         "netbrut" => net_brut(g),
+        "bordro" => bordro(g),
         _ => None,
     }
 }
@@ -1179,5 +1183,333 @@ mod tests {
     #[test]
     fn yuzde_degisim_p_sifir_korumasi() {
         assert_eq!(degisim("0", "500"), "0");
+    }
+}
+
+// ------------------------------------------------------------------ Bordro
+
+/// Bir yılın bordro parametreleri. Oranlar yüzde, damga binde.
+struct BordroYili {
+    yil: i32,
+    /// Brüt asgari ücret (aylık).
+    asgari_brut: &'static str,
+    /// SGK prime esas kazanç üst sınırı (aylık).
+    sgk_tavan: &'static str,
+    /// Ücret gelirleri tarifesi dilim üst sınırları (yıllık, kümülatif matrah).
+    dilimler: [&'static str; 4],
+    /// Resmî Gazete'de yayımlanmış mı? false → sonuçta "tahminî" uyarısı.
+    resmi: bool,
+}
+
+const BORDRO_2026: BordroYili = BordroYili {
+    yil: 2026,
+    asgari_brut: "33030.00",
+    sgk_tavan: "297270.00",
+    dilimler: ["190000", "400000", "1500000", "5300000"],
+    resmi: true,
+};
+
+/// 2027: asgari ücret 22.12.2026'da açıklandı (net 36.521 TL); tarife %27,83 yeniden
+/// değerleme oranıyla beklenen tutarlar. Tebliğ yayımlanınca `resmi: true` yapılmalı.
+const BORDRO_2027: BordroYili = BordroYili {
+    yil: 2027,
+    asgari_brut: "42965.88",
+    sgk_tavan: "386692.92",
+    dilimler: ["240000", "500000", "1900000", "6700000"],
+    resmi: false,
+};
+
+const TARIFE_ORANLARI: [i64; 5] = [15, 20, 27, 35, 40];
+const SGK_ISCI: i64 = 14; // %
+const ISSIZLIK_ISCI: i64 = 1; // %
+const SGK_ISVEREN_BINDE: i64 = 2175; // %21,75 (teşviksiz) → onbinde
+const ISSIZLIK_ISVEREN: i64 = 2; // %
+const DAMGA_ONBINDE: i64 = 759; // binde 7,59 → yüz binde 759
+
+fn d(s: &str) -> Decimal {
+    s.parse().expect("bordro sabiti geçerli")
+}
+
+/// Kümülatif matrah için ücret tarifesine göre toplam gelir vergisi.
+fn tarife_vergisi(y: &BordroYili, matrah: Decimal) -> Decimal {
+    let mut vergi = Decimal::ZERO;
+    let mut alt = Decimal::ZERO;
+    for (i, oran) in TARIFE_ORANLARI.iter().enumerate() {
+        let ust = y.dilimler.get(i).map(|s| d(s));
+        let dilim_ust = match ust {
+            Some(u) if matrah > u => u,
+            _ => matrah,
+        };
+        if dilim_ust > alt {
+            vergi += (dilim_ust - alt) * dec(*oran) / dec(100);
+        }
+        match ust {
+            Some(u) if matrah > u => alt = u,
+            _ => break,
+        }
+    }
+    vergi
+}
+
+/// O aya ait gelir vergisi: tarife(önceki + bu ay) − tarife(önceki).
+fn aylik_gv(y: &BordroYili, onceki: Decimal, matrah: Decimal) -> Decimal {
+    dp2(tarife_vergisi(y, onceki + matrah) - tarife_vergisi(y, onceki))
+}
+
+struct BordroSonuc {
+    brut: Decimal,
+    sgk: Decimal,
+    issizlik: Decimal,
+    gv_matrah: Decimal,
+    onceki: Decimal,
+    hesaplanan_gv: Decimal,
+    gv_istisna: Decimal,
+    gv: Decimal,
+    damga: Decimal,
+    net: Decimal,
+    isveren_sgk: Decimal,
+    isveren_issizlik: Decimal,
+}
+
+fn bordro_hesapla(
+    y: &BordroYili,
+    brut: Decimal,
+    ay: i64,
+    onceki_girilen: Option<Decimal>,
+) -> BordroSonuc {
+    let prim_matrah = brut.min(d(y.sgk_tavan));
+    let sgk = dp2(prim_matrah * dec(SGK_ISCI) / dec(100));
+    let issizlik = dp2(prim_matrah * dec(ISSIZLIK_ISCI) / dec(100));
+    let gv_matrah = (brut - sgk - issizlik).max(Decimal::ZERO);
+    let onceki = onceki_girilen.unwrap_or(gv_matrah * dec(ay - 1));
+    let hesaplanan_gv = aylik_gv(y, onceki, gv_matrah);
+
+    // Asgari ücret istisnası (GVK md. 23/18): asgari ücretin GV matrahına isabet eden
+    // vergi, asgari ücretin kendi kümülatifi üzerinden hesaplanır.
+    let asg = d(y.asgari_brut);
+    let asg_matrah =
+        asg - dp2(asg * dec(SGK_ISCI) / dec(100)) - dp2(asg * dec(ISSIZLIK_ISCI) / dec(100));
+    let gv_istisna = aylik_gv(y, asg_matrah * dec(ay - 1), asg_matrah).min(hesaplanan_gv);
+    let gv = hesaplanan_gv - gv_istisna;
+
+    // Damga vergisi (binde 7,59); asgari ücrete isabet eden kısım istisna (DVK 9. md.).
+    let damga = dp2((brut - asg).max(Decimal::ZERO) * dec(DAMGA_ONBINDE) / dec(100_000));
+
+    let net = brut - sgk - issizlik - gv - damga;
+    let isveren_sgk = dp2(prim_matrah * dec(SGK_ISVEREN_BINDE) / dec(10_000));
+    let isveren_issizlik = dp2(prim_matrah * dec(ISSIZLIK_ISVEREN) / dec(100));
+    BordroSonuc {
+        brut,
+        sgk,
+        issizlik,
+        gv_matrah,
+        onceki,
+        hesaplanan_gv,
+        gv_istisna,
+        gv,
+        damga,
+        net,
+        isveren_sgk,
+        isveren_issizlik,
+    }
+}
+
+/// Netten brüte: ağın ücreti verdiği en küçük brütü kuruş hassasiyetinde arar
+/// (net, brütün azalmayan fonksiyonu).
+fn bordro_netten(
+    y: &BordroYili,
+    net: Decimal,
+    ay: i64,
+    onceki: Option<Decimal>,
+) -> Option<BordroSonuc> {
+    let kurus = |c: i64| Decimal::new(c, 2);
+    let hedef = dp2(net);
+    let mut lo = (hedef * dec(100)).to_i64()?;
+    let mut hi = lo.checked_mul(3)?.checked_add(100)?;
+    if bordro_hesapla(y, kurus(hi), ay, onceki).net < hedef {
+        return None;
+    }
+    while lo < hi {
+        let orta = lo + (hi - lo) / 2;
+        if bordro_hesapla(y, kurus(orta), ay, onceki).net >= hedef {
+            hi = orta;
+        } else {
+            lo = orta + 1;
+        }
+    }
+    Some(bordro_hesapla(y, kurus(lo), ay, onceki))
+}
+
+/// Maaş bordrosu: SGK ve işsizlik işçi payı, kümülatif gelir vergisi, asgari ücret
+/// GV/DV istisnası, işveren maliyeti (teşviksiz).
+fn bordro(g: &Girdi) -> Option<HesapSonucu> {
+    let tutar = amount(&g.birinci)?;
+    if tutar <= Decimal::ZERO {
+        return None;
+    }
+    let y = if g.yil == 2026 {
+        &BORDRO_2026
+    } else {
+        &BORDRO_2027
+    };
+    let ay = match g.ay {
+        0 => 1,
+        1..=12 => g.ay as i64,
+        _ => return None,
+    };
+    let onceki = match g.ek.first().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        Some(s) => {
+            let v = parse_tr(s)?;
+            if v < Decimal::ZERO {
+                return None;
+            }
+            Some(v)
+        }
+        None => None,
+    };
+    let netten = g.tevkifat_kod == "net";
+    let r = if netten {
+        bordro_netten(y, tutar, ay, onceki)?
+    } else {
+        bordro_hesapla(y, tutar, ay, onceki)
+    };
+    let isveren = r.brut + r.isveren_sgk + r.isveren_issizlik;
+    let satirlar = vec![
+        row("Brüt ücret", r.brut),
+        row("SGK işçi payı (%14)", r.sgk),
+        row("İşsizlik işçi payı (%1)", r.issizlik),
+        row("Gelir vergisi matrahı", r.gv_matrah),
+        row("Önceki aylar kümülatif matrah", r.onceki),
+        row("Hesaplanan gelir vergisi", r.hesaplanan_gv),
+        row("Asgari ücret GV istisnası", r.gv_istisna),
+        row("Gelir vergisi", r.gv),
+        row("Damga vergisi (istisna sonrası)", r.damga),
+        row("Net ücret", r.net),
+        row("İşveren SGK payı (%21,75)", r.isveren_sgk),
+        row("İşveren işsizlik payı (%2)", r.isveren_issizlik),
+        row("Toplam işveren maliyeti", isveren),
+    ];
+    let mut detay = format!(
+        "Bordro {} — {}. ay • Brüt {} • Net {} • İşveren maliyeti {} (teşviksiz)",
+        y.yil,
+        ay,
+        format_tr(r.brut, 2),
+        format_tr(r.net, 2),
+        format_tr(isveren, 2)
+    );
+    if !y.resmi {
+        detay.push_str(&format!(
+            " • {} tarifesi ve asgari ücret tutarı tahminîdir, Resmî Gazete'de yayımlanınca güncellenecek",
+            y.yil
+        ));
+    }
+    let (ana, alt) = if netten {
+        (r.brut, r.net)
+    } else {
+        (r.net, r.brut)
+    };
+    Some(out(ana, Some(alt), satirlar, detay))
+}
+
+#[cfg(test)]
+mod bordro_testleri {
+    use super::*;
+
+    fn g(birinci: &str, yil: i32, ay: i32, yon: &str, onceki: &str) -> Girdi {
+        Girdi {
+            birinci: birinci.into(),
+            yil,
+            ay,
+            tevkifat_kod: yon.into(),
+            ek: vec![onceki.into()],
+            ..Girdi::default()
+        }
+    }
+
+    fn satir(r: &HesapSonucu, ad: &str) -> String {
+        r.satirlar
+            .iter()
+            .find(|(e, _)| e == ad)
+            .map(|(_, v)| v.clone())
+            .unwrap_or_else(|| panic!("{ad} satırı yok"))
+    }
+
+    #[test]
+    fn asgari_ucret_2026_net_28075_50() {
+        let r = run("bordro", &g("33030", 2026, 1, "", "")).unwrap();
+        assert_eq!(r.ana, "28075.5");
+        assert_eq!(satir(&r, "Gelir vergisi"), "0");
+        assert_eq!(satir(&r, "Damga vergisi (istisna sonrası)"), "0");
+        assert_eq!(satir(&r, "Toplam işveren maliyeti"), "40874.63");
+    }
+
+    #[test]
+    fn asgari_ucret_2027_net_36521() {
+        for ay in 1..=12 {
+            let r = run("bordro", &g("42965,88", 2027, ay, "", "")).unwrap();
+            assert_eq!(r.ana, "36521", "{ay}. ay");
+        }
+        let r = run("bordro", &g("42965,88", 2027, 1, "", "")).unwrap();
+        assert!(r.detay.contains("tahminî"));
+    }
+
+    #[test]
+    fn brut_50000_2026_ocak() {
+        // SGK 7000, işsizlik 500, matrah 42500, GV 6375 − istisna 4211,33 = 2163,67,
+        // damga (50000−33030)×0,00759 = 128,80 → net 40207,53.
+        let r = run("bordro", &g("50.000", 2026, 1, "", "")).unwrap();
+        assert_eq!(satir(&r, "Hesaplanan gelir vergisi"), "6375");
+        assert_eq!(satir(&r, "Asgari ücret GV istisnası"), "4211.33");
+        assert_eq!(satir(&r, "Gelir vergisi"), "2163.67");
+        assert_eq!(satir(&r, "Damga vergisi (istisna sonrası)"), "128.8");
+        assert_eq!(r.ana, "40207.53");
+    }
+
+    #[test]
+    fn kumulatif_dilim_gecisi() {
+        // Aralık: önceki 11 ay × 42500 = 467500 → %27 dilimde.
+        let r = run("bordro", &g("50000", 2026, 12, "", "")).unwrap();
+        assert_eq!(satir(&r, "Önceki aylar kümülatif matrah"), "467500");
+        assert_eq!(satir(&r, "Hesaplanan gelir vergisi"), "11475");
+        // Elle girilen kümülatif öncelikli.
+        let r = run("bordro", &g("50000", 2026, 12, "", "0")).unwrap();
+        assert_eq!(satir(&r, "Hesaplanan gelir vergisi"), "6375");
+    }
+
+    #[test]
+    fn sgk_tavani_uygulanir() {
+        let r = run("bordro", &g("400000", 2026, 1, "", "")).unwrap();
+        assert_eq!(satir(&r, "SGK işçi payı (%14)"), "41617.8");
+    }
+
+    #[test]
+    fn netten_brute_geri_doner() {
+        for (net, yil, ay) in [
+            ("40207,53", 2026, 1),
+            ("36521", 2027, 1),
+            ("75000", 2027, 7),
+        ] {
+            let r = run("bordro", &g(net, yil, ay, "net", "")).unwrap();
+            let brut = r.ana.clone();
+            let geri = run("bordro", &g(&brut.replace('.', ","), yil, ay, "", "")).unwrap();
+            let fark = parse_tr(&geri.ana).unwrap() - parse_tr(net).unwrap();
+            assert!(
+                fark >= Decimal::ZERO && fark < Decimal::new(5, 2),
+                "{net}: {fark}"
+            );
+        }
+        let r = run("bordro", &g("40207,53", 2026, 1, "net", "")).unwrap();
+        assert_eq!(r.ana, "50000");
+    }
+
+    #[test]
+    fn gecersiz_girdiler() {
+        assert!(run("bordro", &g("", 2026, 1, "", "")).is_none());
+        assert!(run("bordro", &g("-5", 2026, 1, "", "")).is_none());
+        assert!(run("bordro", &g("50000", 2026, 13, "", "")).is_none());
+        assert!(run("bordro", &g("50000", 2026, 1, "", "abc")).is_none());
+        // Bilinmeyen yıl en güncel parametrelerle hesaplanır.
+        let r = run("bordro", &g("50000", 5, 1, "", "")).unwrap();
+        assert!(r.detay.starts_with("Bordro 2027"));
     }
 }

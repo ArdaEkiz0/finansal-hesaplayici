@@ -53,11 +53,11 @@ pub struct HesapSonucu {
     pub detay: String,
 }
 
-/// 20 moddan birini çalıştırır. Bilinmeyen mod veya bozuk girdi → `None`.
+/// 21 moddan birini çalıştırır. Bilinmeyen mod veya bozuk girdi → `None`.
 ///
 /// Desteklenen modlar: `kdv, stopaj, tevkifat, fiyat, kdvCompare, margin,
 /// markup, discount, percent, compound, gecikme, amortisman, doviz, batch,
-/// donem, damga, emlak, kredi, basitFaiz, netBrut`.
+/// donem, damga, emlak, kredi, basitFaiz, netBrut, bordro`.
 pub fn hesapla(mod_: &str, girdi: &Girdi) -> Option<HesapSonucu> {
     modes::run(mod_, girdi)
 }

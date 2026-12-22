@@ -1,4 +1,4 @@
-//! 20 modun alan tanımları ve `Girdi` eşlemesi. Formül içermez; hesaplama
+//! 21 modun alan tanımları ve `Girdi` eşlemesi. Formül içermez; hesaplama
 //! yalnızca `fh_core::hesapla` tarafından yapılır.
 
 use fh_core::Girdi;
@@ -36,6 +36,8 @@ const SEC_AMORTISMAN: &[(&str, &str)] = &[
     ("Normal (doğrusal)", "normal"),
     ("Azalan bakiyeler", "azalan"),
 ];
+const SEC_BORDRO: &[(&str, &str)] = &[("Brütten nete", "brut"), ("Netten brüte", "net")];
+const SEC_BORDRO_YIL: &[(&str, &str)] = &[("2027 (tahminî tarife)", "2027"), ("2026", "2026")];
 const SEC_DOVIZ: &[(&str, &str)] = &[("Döviz → TL", "toTL"), ("TL → Döviz", "fromTL")];
 const SEC_BATCH: &[(&str, &str)] = &[
     ("KDV", "kdv"),
@@ -342,7 +344,7 @@ pub const MODLAR: &[ModeDef] = &[
             FieldDef {
                 alan: Alan::Ikinci,
                 etiket: "Aylık faiz (%)",
-                ipucu: "3,5",
+                ipucu: "Güncel gecikme zammı: 3,2 (27.11.2026'dan beri)",
                 tur: FieldKind::Metin,
                 secenekler: &[],
             },
@@ -511,7 +513,7 @@ pub const MODLAR: &[ModeDef] = &[
             FieldDef {
                 alan: Alan::Oran,
                 etiket: "Oran (‰)",
-                ipucu: "Örn. 0,948",
+                ipucu: "Sözleşme 9,48 • Maaş 7,59 • Kira 1,89",
                 tur: FieldKind::Metin,
                 secenekler: &[],
             },
@@ -610,6 +612,48 @@ pub const MODLAR: &[ModeDef] = &[
                 alan: Alan::Oran,
                 etiket: "Stopaj oranı (%)",
                 ipucu: "Örn. 15",
+                tur: FieldKind::Metin,
+                secenekler: &[],
+            },
+        ],
+    },
+    ModeDef {
+        id: "bordro",
+        etiket: "Maaş Bordrosu",
+        grup: "Diğer",
+        alanlar: &[
+            FieldDef {
+                alan: Alan::Birinci,
+                etiket: "Aylık ücret",
+                ipucu: "Örn. 50.000",
+                tur: FieldKind::Metin,
+                secenekler: &[],
+            },
+            FieldDef {
+                alan: Alan::Secim,
+                etiket: "Hesaplama yönü",
+                ipucu: "",
+                tur: FieldKind::Secim,
+                secenekler: SEC_BORDRO,
+            },
+            FieldDef {
+                alan: Alan::Yil,
+                etiket: "Yıl",
+                ipucu: "",
+                tur: FieldKind::Secim,
+                secenekler: SEC_BORDRO_YIL,
+            },
+            FieldDef {
+                alan: Alan::Ay,
+                etiket: "Ay (1–12)",
+                ipucu: "Boşsa Ocak",
+                tur: FieldKind::Metin,
+                secenekler: &[],
+            },
+            FieldDef {
+                alan: Alan::Ek1,
+                etiket: "Önceki aylar kümülatif GV matrahı",
+                ipucu: "Boşsa her ay aynı ücret varsayılır",
                 tur: FieldKind::Metin,
                 secenekler: &[],
             },
@@ -751,6 +795,10 @@ pub fn build_girdi(mod_id: &str, inp: &InputState) -> Girdi {
                 .collect();
         }
         "donem" => g.ek = vec![inp.ek1.clone()],
+        "bordro" => {
+            g.tevkifat_kod = inp.secim.clone();
+            g.ek = vec![inp.ek1.clone()];
+        }
         _ => {}
     }
     g
@@ -787,7 +835,7 @@ mod tests {
 
     #[test]
     fn yirmi_mod_tanli() {
-        assert_eq!(MODLAR.len(), 20);
+        assert_eq!(MODLAR.len(), 21);
         for id in [
             "kdv",
             "stopaj",
@@ -809,6 +857,7 @@ mod tests {
             "kredi",
             "basitFaiz",
             "netBrut",
+            "bordro",
         ] {
             assert!(mod_def(id).is_some(), "{id}");
         }
@@ -920,7 +969,7 @@ mod tests {
         assert!(gruplar().contains(&"Faiz & Kredi"));
     }
 
-    // --- Alan eşlemesi → fh_core uçtan uca (20 modun tamamı) ---
+    // --- Alan eşlemesi → fh_core uçtan uca (21 modun tamamı) ---
 
     fn ui(mod_id: &str, birinci: &str, ikinci: &str, oran: &str) -> InputState {
         let mut i = InputState {
@@ -936,6 +985,21 @@ mod tests {
     fn hesapla_ui(mod_id: &str, i: &InputState) -> fh_core::HesapSonucu {
         fh_core::hesapla(mod_id, &build_girdi(mod_id, i))
             .unwrap_or_else(|| panic!("{mod_id} UI→core None döndü: {i:?}"))
+    }
+
+    #[test]
+    fn ui_bordro() {
+        let mut i = ui("bordro", "50.000", "", "");
+        i.yil = "2026".into();
+        let r = hesapla_ui("bordro", &i);
+        assert_eq!((r.ana.as_str(), r.alt.as_str()), ("40207.53", "50000"));
+        i.secim = "net".into();
+        i.birinci = "40.207,53".into();
+        let r = hesapla_ui("bordro", &i);
+        assert_eq!(r.ana, "50000");
+        // Varsayılan yıl 2027 (ilk seçenek).
+        let r = hesapla_ui("bordro", &ui("bordro", "42.965,88", "", ""));
+        assert_eq!(r.ana, "36521");
     }
 
     #[test]
