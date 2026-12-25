@@ -1209,12 +1209,13 @@ const BORDRO_2026: BordroYili = BordroYili {
     resmi: true,
 };
 
-/// 2027: asgari ücret 22.12.2026'da açıklandı (net 36.521 TL); tarife %27,83 yeniden
-/// değerleme oranıyla beklenen tutarlar. Tebliğ yayımlanınca `resmi: true` yapılmalı.
+/// 2027: asgari ücret Asgari Ücret Tespit Komisyonu'nun 22.12.2026 kararıyla brüt
+/// 42.966,00 TL (net 36.521,10 TL), SGK tavanı bunun 9 katı. Tarife %27,83 yeniden
+/// değerleme oranıyla beklenen tutarlar; tebliğ yayımlanınca `resmi: true` yapılmalı.
 const BORDRO_2027: BordroYili = BordroYili {
     yil: 2027,
-    asgari_brut: "42965.88",
-    sgk_tavan: "386692.92",
+    asgari_brut: "42966.00",
+    sgk_tavan: "386694.00",
     dilimler: ["240000", "500000", "1900000", "6700000"],
     resmi: false,
 };
@@ -1444,12 +1445,12 @@ mod bordro_testleri {
     }
 
     #[test]
-    fn asgari_ucret_2027_net_36521() {
+    fn asgari_ucret_2027_net_36521_10() {
         for ay in 1..=12 {
-            let r = run("bordro", &g("42965,88", 2027, ay, "", "")).unwrap();
-            assert_eq!(r.ana, "36521", "{ay}. ay");
+            let r = run("bordro", &g("42966", 2027, ay, "", "")).unwrap();
+            assert_eq!(r.ana, "36521.1", "{ay}. ay");
         }
-        let r = run("bordro", &g("42965,88", 2027, 1, "", "")).unwrap();
+        let r = run("bordro", &g("42966", 2027, 1, "", "")).unwrap();
         assert!(r.detay.contains("tahminî"));
     }
 
@@ -1486,7 +1487,7 @@ mod bordro_testleri {
     fn netten_brute_geri_doner() {
         for (net, yil, ay) in [
             ("40207,53", 2026, 1),
-            ("36521", 2027, 1),
+            ("36521,10", 2027, 1),
             ("75000", 2027, 7),
         ] {
             let r = run("bordro", &g(net, yil, ay, "net", "")).unwrap();
