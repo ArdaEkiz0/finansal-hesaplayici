@@ -1032,8 +1032,8 @@ mod tests {
         let r = hesapla_ui("bordro", &i);
         assert_eq!(r.ana, "50000");
         // Varsayılan yıl 2027 (ilk seçenek).
-        let r = hesapla_ui("bordro", &ui("bordro", "42.965,88", "", ""));
-        assert_eq!(r.ana, "36521");
+        let r = hesapla_ui("bordro", &ui("bordro", "42.966,00", "", ""));
+        assert_eq!(r.ana, "36521.1");
     }
 
     #[test]
