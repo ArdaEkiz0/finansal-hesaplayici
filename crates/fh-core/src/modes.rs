@@ -1210,14 +1210,14 @@ const BORDRO_2026: BordroYili = BordroYili {
 };
 
 /// 2027: asgari ücret Asgari Ücret Tespit Komisyonu'nun 22.12.2026 kararıyla brüt
-/// 42.966,00 TL (net 36.521,10 TL), SGK tavanı bunun 9 katı. Tarife %27,83 yeniden
-/// değerleme oranıyla beklenen tutarlar; tebliğ yayımlanınca `resmi: true` yapılmalı.
+/// 42.966,00 TL (net 36.521,10 TL), SGK tavanı bunun 9 katı. Tarife: Gelir Vergisi
+/// Genel Tebliği Seri No 337 (RG 31.12.2026, 33477 5. mükerrer), ücret gelirleri.
 const BORDRO_2027: BordroYili = BordroYili {
     yil: 2027,
     asgari_brut: "42966.00",
     sgk_tavan: "386694.00",
     dilimler: ["240000", "500000", "1900000", "6700000"],
-    resmi: false,
+    resmi: true,
 };
 
 const TARIFE_ORANLARI: [i64; 5] = [15, 20, 27, 35, 40];
@@ -1451,7 +1451,24 @@ mod bordro_testleri {
             assert_eq!(r.ana, "36521.1", "{ay}. ay");
         }
         let r = run("bordro", &g("42966", 2027, 1, "", "")).unwrap();
-        assert!(r.detay.contains("tahminî"));
+        assert!(!r.detay.contains("tahminî"));
+    }
+
+    #[test]
+    fn tarife_2027_tebligdeki_birikmis_vergiler() {
+        // Gelir Vergisi Genel Tebliği Seri No 337, ücret gelirleri.
+        for (matrah, vergi) in [
+            ("240000", "36000"),
+            ("500000", "88000"),
+            ("1900000", "466000"),
+            ("6700000", "2146000"),
+        ] {
+            assert_eq!(
+                tarife_vergisi(&BORDRO_2027, d(matrah)),
+                d(vergi),
+                "{matrah}"
+            );
+        }
     }
 
     #[test]
