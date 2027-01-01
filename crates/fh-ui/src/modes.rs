@@ -37,7 +37,7 @@ const SEC_AMORTISMAN: &[(&str, &str)] = &[
     ("Azalan bakiyeler", "azalan"),
 ];
 const SEC_BORDRO: &[(&str, &str)] = &[("Brütten nete", "brut"), ("Netten brüte", "net")];
-const SEC_BORDRO_YIL: &[(&str, &str)] = &[("2027 (tahminî tarife)", "2027"), ("2026", "2026")];
+const SEC_BORDRO_YIL: &[(&str, &str)] = &[("2027", "2027"), ("2026", "2026")];
 const SEC_DOVIZ: &[(&str, &str)] = &[("Döviz → TL", "toTL"), ("TL → Döviz", "fromTL")];
 const SEC_BATCH: &[(&str, &str)] = &[
     ("KDV", "kdv"),
